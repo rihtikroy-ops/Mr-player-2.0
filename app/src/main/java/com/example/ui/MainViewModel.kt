@@ -71,6 +71,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val premiumConfig: StateFlow<PremiumConfig> = prefs.premiumConfigFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, PremiumConfig())
 
+    val resumePositions: StateFlow<Map<String, Long>> = prefs.resumePositionsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val recentSearches: StateFlow<List<String>> = prefs.recentSearchesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     private val _isAdminUnlocked = MutableStateFlow(false)
     val isAdminUnlocked: StateFlow<Boolean> = _isAdminUnlocked.asStateFlow()
 
@@ -145,7 +151,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Lightweight playback progress poll (SharedPlayerBridge only emits when values change!)
+        // Lightweight playback progress poll + F11 periodic smart resume save
         viewModelScope.launch {
             var tick = 0
             while (true) {
@@ -153,6 +159,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 tick++
                 if (tick % 4 == 0) {
                     SharedPlayerBridge.tickSleepTimer()
+                }
+                if (tick % 20 == 0 && premiumConfig.value.isEnabled(com.example.model.PremiumFeatureId.SMART_RESUME_PROGRESS)) { // every ~5 seconds while playing
+                    val st = SharedPlayerBridge.state.value
+                    val cur = st.currentItem
+                    if (cur != null && !cur.isStream && st.isPlaying && st.durationMs > 10_000L) {
+                        prefs.saveResumePosition(cur.id, st.positionMs, st.durationMs)
+                    }
                 }
                 delay(250L)
             }
@@ -350,14 +363,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.markOpened(active.id, active.folderPath, timestampMs = now)
             }
         }
+        val smartResumeOn = premiumConfig.value.isEnabled(com.example.model.PremiumFeatureId.SMART_RESUME_PROGRESS)
+        val savedStartPos = if (smartResumeOn && active != null && !active.isStream && settings.value.resumePlayback) {
+            val saved = resumePositions.value[active.id] ?: 0L
+            val dur = active.durationMs
+            if (saved > 5_000L && (dur <= 0L || saved < (dur * 0.94f).toLong())) saved else 0L
+        } else 0L
         SharedPlayerBridge.playList(
             context = app,
             items = items,
             startIndex = startIndex,
-            startPosMs = 0L,
+            startPosMs = savedStartPos,
             settings = settings.value
         )
+        if (savedStartPos > 5_000L) {
+            postMessage("Resumed from ${com.example.ui.components.formatDuration(savedStartPos)}")
+        }
         _isPlayerScreenOpen.value = true
+    }
+
+    fun addRecentSearch(query: String) {
+        viewModelScope.launch { prefs.addRecentSearch(query) }
+    }
+
+    fun removeRecentSearch(query: String) {
+        viewModelScope.launch { prefs.removeRecentSearch(query) }
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch { prefs.clearRecentSearches() }
     }
 
     fun setPlayerScreenOpen(open: Boolean) {

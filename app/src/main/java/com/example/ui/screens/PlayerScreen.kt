@@ -100,10 +100,17 @@ import com.example.model.PlayerSettings
 import com.example.model.PremiumConfig
 import com.example.model.PremiumFeatureId
 import com.example.player.SharedPlayerBridge
+import com.example.ui.components.MorphingIcon
 import com.example.ui.components.PrismMediaProgressBar
 import com.example.ui.components.PrismText
+import com.example.ui.components.RadialActionItem
+import com.example.ui.components.RadialThumbArcMenu
+import com.example.ui.components.SeekbarFramePreviewCard
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.LocalPrismTheme
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -177,6 +184,13 @@ fun PlayerScreen(
 
     // Double-tap visual feedback
     var doubleTapHint by remember { mutableStateOf<String?>(null) }
+
+    // F13: Live Speed-Ramp (Hold right side for instant 2.0x turbo) + U4: Radial Arc Menu
+    val coroutineScope = rememberCoroutineScope()
+    var isTurbo2xActive by remember { mutableStateOf(false) }
+    var speedBeforeTurbo by remember { mutableFloatStateOf(1.0f) }
+    var turboHoldJob by remember { mutableStateOf<Job?>(null) }
+    var showRadialMenu by remember { mutableStateOf(false) }
 
     val runMacro: (MacroAction) -> Unit = { action ->
         val deltaSec = settings.doubleTapSeekSeconds
@@ -261,8 +275,8 @@ fun PlayerScreen(
     }
 
     val anyDialogOpen = showSpeedDialog || showEqDialog || showSleepDialog || showTracksDialog || showOverloadDialog
-    LaunchedEffect(controlsVisible, playbackState.isPlaying, isLocked, showSeekWatermark, anyDialogOpen) {
-        if (controlsVisible && playbackState.isPlaying && !isLocked && !showSeekWatermark && !anyDialogOpen) {
+    LaunchedEffect(controlsVisible, playbackState.isPlaying, isLocked, showSeekWatermark, anyDialogOpen, showRadialMenu) {
+        if (controlsVisible && playbackState.isPlaying && !isLocked && !showSeekWatermark && !anyDialogOpen && !showRadialMenu) {
             delay(4200L)
             controlsVisible = false
         }
@@ -291,8 +305,36 @@ fun PlayerScreen(
             }
             .pointerInput(Unit) {
                 detectTapGestures(
+                    onPress = { offset ->
+                        val isRightEdge = offset.x > viewWidth * 0.65f
+                        val turboEnabled = currentPremiumConfig.isEnabled(PremiumFeatureId.HOLD_2X_TURBO_SPEED)
+                        if (isRightEdge && turboEnabled && !currentIsLocked) {
+                            turboHoldJob?.cancel()
+                            turboHoldJob = coroutineScope.launch {
+                                delay(360L)
+                                if (!showSeekWatermark && !showBrightnessHud && !showVolumeHud) {
+                                    speedBeforeTurbo = SharedPlayerBridge.state.value.playbackSpeed
+                                    SharedPlayerBridge.setSpeed(2.0f)
+                                    isTurbo2xActive = true
+                                }
+                            }
+                        }
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            turboHoldJob?.cancel()
+                            turboHoldJob = null
+                            if (isTurbo2xActive) {
+                                SharedPlayerBridge.setSpeed(speedBeforeTurbo)
+                                isTurbo2xActive = false
+                            }
+                        }
+                    },
                     onTap = { controlsVisible = !controlsVisible },
-                    onLongPress = {
+                    onLongPress = { offset ->
+                        if (offset.x > viewWidth * 0.65f && currentPremiumConfig.isEnabled(PremiumFeatureId.HOLD_2X_TURBO_SPEED)) {
+                            return@detectTapGestures // reserved for F13 2.0x turbo ramp
+                        }
                         val macrosEnabled = currentPremiumConfig.isEnabled(PremiumFeatureId.GESTURE_MACRO_STUDIO)
                         if (currentIsLocked || !macrosEnabled) return@detectTapGestures
                         currentRunMacro(currentPremiumConfig.macroFor(GestureMacroSlot.LONG_PRESS_PLAYER))
@@ -329,6 +371,11 @@ fun PlayerScreen(
                 var dragActive = false
                 detectDragGestures(
                     onDragStart = {
+                        turboHoldJob?.cancel()
+                        if (isTurbo2xActive) {
+                            SharedPlayerBridge.setSpeed(speedBeforeTurbo)
+                            isTurbo2xActive = false
+                        }
                         if (!currentSettings.swipeGesturesEnabled || currentIsLocked) {
                             dragActive = false
                             return@detectDragGestures
@@ -513,6 +560,31 @@ fun PlayerScreen(
                         .padding(horizontal = 24.dp, vertical = 14.dp)
                 ) {
                     Text(doubleTapHint ?: "", style = MaterialTheme.typography.titleLarge, color = theme.primary)
+                }
+            }
+
+            // F13: Instant 2.0x Turbo Speed-Ramp pill indicator
+            AnimatedVisibility(
+                visible = isTurbo2xActive,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 66.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xDD080D1A))
+                        .border(1.6.dp, theme.primary, CircleShape)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("turbo_2x_pill")
+                ) {
+                    Icon(Icons.Rounded.Speed, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
+                    Text("2.0x TURBO", color = theme.primary, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
                 }
             }
 
@@ -754,6 +826,18 @@ fun PlayerScreen(
                             }
                         }
 
+                        // F1: Hover Frame Thumbnail Preview floating right above seekbar while scrubbing
+                        if (premiumConfig.isEnabled(PremiumFeatureId.SEEKBAR_FRAME_PREVIEW)) {
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                SeekbarFramePreviewCard(
+                                    visible = showSeekWatermark,
+                                    uriString = playbackState.currentItem?.uriString,
+                                    previewMs = seekTargetMs,
+                                    isVideo = !isAudioOnly
+                                )
+                            }
+                        }
+
                         // Progress bar with small DOT indicator:
                         // LEFT = Remaining video time (-04:12)
                         // RIGHT = Actual total video length (12:45)
@@ -784,7 +868,12 @@ fun PlayerScreen(
                                 onClick = { isLocked = true; controlsVisible = true },
                                 modifier = Modifier.testTag("player_lock_btn")
                             ) {
-                                Icon(Icons.Rounded.Lock, contentDescription = "Lock controls", tint = Color.White)
+                                MorphingIcon(
+                                    icon = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                    contentDescription = "Lock controls",
+                                    tint = Color.White,
+                                    rotateKey = isLocked
+                                )
                             }
 
                             IconButton(onClick = { SharedPlayerBridge.skipPrevious() }) {
@@ -801,11 +890,12 @@ fun PlayerScreen(
                                     .testTag("player_play_pause_btn")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    MorphingIcon(
+                                        icon = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
                                         tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(36.dp)
+                                        size = 36.dp,
+                                        rotateKey = playbackState.isPlaying
                                     )
                                 }
                             }
@@ -822,6 +912,38 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                    }
+
+                    // U4: Radial Thumb-Arc Quick Menu for one-handed speed/rotate/HDR/tracks/lock
+                    if (premiumConfig.isEnabled(PremiumFeatureId.RADIAL_THUMB_ARC_MENU)) {
+                        val radialActions = remember(isLandscape, settings.hdrBoostEnabled) {
+                            listOf(
+                                RadialActionItem("Speed", Icons.Rounded.Speed) { showSpeedDialog = true },
+                                RadialActionItem("Rotate", Icons.Rounded.ScreenRotation, active = isLandscape) {
+                                    val next = !isLandscape
+                                    manualOrientationOverride = next
+                                    isLandscape = next
+                                    activity?.requestedOrientation = if (next) {
+                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    } else {
+                                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                    }
+                                },
+                                RadialActionItem("HDR", Icons.Rounded.Hd, active = settings.hdrBoostEnabled) {
+                                    onUpdateSettings { it.copy(hdrBoostEnabled = !it.hdrBoostEnabled) }
+                                },
+                                RadialActionItem("Tracks", Icons.Rounded.Subtitles) { showTracksDialog = true },
+                                RadialActionItem("Lock", Icons.Rounded.Lock) { isLocked = true; controlsVisible = true }
+                            )
+                        }
+                        RadialThumbArcMenu(
+                            expanded = showRadialMenu,
+                            actions = radialActions,
+                            onToggle = { showRadialMenu = !showRadialMenu },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 158.dp)
+                        )
                     }
                 }
             }

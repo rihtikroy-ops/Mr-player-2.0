@@ -67,6 +67,9 @@ val LocalPrismAnimPhase = staticCompositionLocalOf<State<Float>> { mutableFloatS
  */
 @Composable
 fun PrismBackdrop(
+    refractionEnabled: Boolean = false,
+    dispersionEnabled: Boolean = false,
+    lavaHeatEnabled: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -177,12 +180,24 @@ fun PrismBackdrop(
             val effectiveCustomBg = theme.customBgOverridePath
                 ?: if (theme.id == AppThemeId.CUSTOM_STUDIO) theme.customBgImagePath else null
 
+            val bgShaderMod = when {
+                theme.liquidEnabled && (refractionEnabled || dispersionEnabled) ->
+                    Modifier.agslLiquidGlassRefraction(
+                        enabled = true,
+                        intensity = if (refractionEnabled) 0.72f else 0f,
+                        dispersion = if (dispersionEnabled) 0.78f else 0f
+                    )
+                theme.lavaEnabled && lavaHeatEnabled ->
+                    Modifier.agslLavaHeatDistortion(enabled = true, strength = 0.78f)
+                else -> Modifier
+            }
+
             if (!effectiveCustomBg.isNullOrBlank()) {
                 AsyncImage(
                     model = File(effectiveCustomBg),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().then(bgShaderMod)
                 )
                 val customVeil = when (theme.id) {
                     AppThemeId.LIQUID_GLASS -> Color(0x0AFFFFFF)
@@ -199,7 +214,7 @@ fun PrismBackdrop(
                     placeholder = previewPainter,
                     error = previewPainter,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().then(bgShaderMod)
                 )
                 val veilColor = when (theme.id) {
                     AppThemeId.LIQUID_GLASS -> Color.Transparent

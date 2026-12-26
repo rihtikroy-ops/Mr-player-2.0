@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.MediaFolder
+import com.example.ui.components.HoldToDeleteButton
 import com.example.ui.components.PrismActionButton
 import com.example.ui.components.PrismSurfaceCard
 import com.example.ui.components.PrismText
@@ -208,6 +209,7 @@ private fun SelectionMiniAction(
 fun DeleteConfirmDialog(
     selectedCount: Int,
     folderCount: Int,
+    useHoldToDelete: Boolean = false,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -229,11 +231,18 @@ fun DeleteConfirmDialog(
             )
         },
         confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                modifier = Modifier.testTag("confirm_delete_btn")
-            ) {
-                Text("Delete", color = Color(0xFFFF4D5A), fontWeight = FontWeight.Bold)
+            if (useHoldToDelete) {
+                HoldToDeleteButton(
+                    onConfirmed = onConfirm,
+                    label = "Hold to Delete"
+                )
+            } else {
+                TextButton(
+                    onClick = onConfirm,
+                    modifier = Modifier.testTag("confirm_delete_btn")
+                ) {
+                    Text("Delete", color = Color(0xFFFF4D5A), fontWeight = FontWeight.Bold)
+                }
             }
         },
         dismissButton = {

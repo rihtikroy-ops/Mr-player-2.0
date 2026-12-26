@@ -273,6 +273,7 @@ fun MediaListCard(
     compact: Boolean,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
+    resumePosMs: Long = 0L,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -322,6 +323,24 @@ fun MediaListCard(
                                 .padding(3.dp)
                         ) {
                             TinyBadge("NEW", theme.primary)
+                        }
+                    }
+                    // F11: Thin watch progress bar along bottom edge of thumbnail
+                    if (resumePosMs > 5_000L && item.durationMs > 0L) {
+                        val frac = (resumePosMs.toFloat() / item.durationMs).coerceIn(0.03f, 0.99f)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .background(Color(0x88000000))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .height(3.dp)
+                                    .background(theme.primary)
+                            )
                         }
                     }
                 }
@@ -381,6 +400,9 @@ fun MediaListCard(
 
             if (!compact) {
                 val metaChips = buildList {
+                    if (resumePosMs > 5_000L) {
+                        add("Resume ${formatDuration(resumePosMs)}")
+                    }
                     if (display.showCreatedDate && item.bestTimestampMs > 0L) {
                         add("Created ${formatDateLabel(item.bestTimestampMs)}")
                     }

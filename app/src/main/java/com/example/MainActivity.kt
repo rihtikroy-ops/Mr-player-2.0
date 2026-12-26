@@ -87,8 +87,10 @@ import com.example.model.MediaKind
 import com.example.model.PremiumFeatureId
 import com.example.player.SharedPlayerBridge
 import com.example.ui.MainViewModel
+import com.example.ui.components.AgslShaderEngine
 import com.example.ui.components.ColorBleedEdgeOverlay
 import com.example.ui.components.DeviceTiltProvider
+import com.example.ui.components.LocalMorphIconsEnabled
 import com.example.ui.components.LocalPrismAnimPhase
 import com.example.ui.components.PrismBackdrop
 import com.example.ui.screens.BiometricVaultScreen
@@ -143,6 +145,8 @@ class MainActivity : FragmentActivity() {
             val updateRepo by viewModel.updateRepo.collectAsStateWithLifecycle()
             val updateCheckState by viewModel.updateCheckState.collectAsStateWithLifecycle()
             val themeBgOverrides by viewModel.themeBgOverrides.collectAsStateWithLifecycle()
+            val resumePositions by viewModel.resumePositions.collectAsStateWithLifecycle()
+            val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
             val isInPip by isInPipState
 
             val mediaPermGranted = remember {
@@ -251,6 +255,15 @@ class MainActivity : FragmentActivity() {
                     controller.isAppearanceLightNavigationBars = isLightSystemBars
                 }
 
+                val refreshLockOn = premiumConfig.isEnabled(PremiumFeatureId.NATIVE_REFRESH_RATE_LOCK)
+                LaunchedEffect(refreshLockOn) {
+                    if (refreshLockOn) AgslShaderEngine.lockHighestRefreshRate(this@MainActivity)
+                    else AgslShaderEngine.resetDefaultRefreshRate(this@MainActivity)
+                }
+
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalMorphIconsEnabled provides premiumConfig.isEnabled(PremiumFeatureId.ANIMATED_ICON_MORPHING)
+                ) {
                 DeviceTiltProvider(
                     enabled = premiumConfig.isEnabled(PremiumFeatureId.GYRO_PARALLAX) ||
                         overlayPage == OverlayPage.GRAVITY,
@@ -268,7 +281,11 @@ class MainActivity : FragmentActivity() {
                             premiumConfig = premiumConfig
                         )
                     } else {
-                        PrismBackdrop {
+                        PrismBackdrop(
+                            refractionEnabled = premiumConfig.isEnabled(PremiumFeatureId.AGSL_LIQUID_REFRACTION),
+                            dispersionEnabled = premiumConfig.isEnabled(PremiumFeatureId.CHROMATIC_DISPERSION),
+                            lavaHeatEnabled = premiumConfig.isEnabled(PremiumFeatureId.LAVA_HEAT_DISTORTION)
+                        ) {
                             val activeSpec = LocalPrismTheme.current
                             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                 val isWide = maxWidth >= 600.dp
@@ -411,7 +428,12 @@ class MainActivity : FragmentActivity() {
                                                             premiumConfig = premiumConfig,
                                                             onOpenCalendarWall = { overlayPage = OverlayPage.CALENDAR },
                                                             onOpenGravityPile = { overlayPage = OverlayPage.GRAVITY },
-                                                            onOpenVault = { overlayPage = OverlayPage.VAULT }
+                                                            onOpenVault = { overlayPage = OverlayPage.VAULT },
+                                                            resumePositions = if (premiumConfig.isEnabled(PremiumFeatureId.SMART_RESUME_PROGRESS)) resumePositions else emptyMap(),
+                                                            recentSearches = recentSearches,
+                                                            onAddRecentSearch = viewModel::addRecentSearch,
+                                                            onRemoveRecentSearch = viewModel::removeRecentSearch,
+                                                            onClearRecentSearches = viewModel::clearRecentSearches
                                                         )
 
                                                         AppTab.SETTINGS -> SettingsScreen(
@@ -432,7 +454,9 @@ class MainActivity : FragmentActivity() {
                                                             onSaveUpdateRepo = viewModel::saveUpdateRepo,
                                                             onCheckForUpdates = { repo -> viewModel.checkForUpdates(repo) },
                                                             onDismissUpdateState = viewModel::dismissUpdateState,
-                                                            onShowMessage = viewModel::postMessage
+                                                            onShowMessage = viewModel::postMessage,
+                                                            expandableDrawersEnabled = premiumConfig.isEnabled(PremiumFeatureId.INLINE_EXPANDABLE_DRAWERS),
+                                                            tactileChipsEnabled = premiumConfig.isEnabled(PremiumFeatureId.THEME_TACTILE_CHIPS)
                                                         )
                                                     }
                                                 }
@@ -450,6 +474,7 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     }
+                }
                 }
             }
         }

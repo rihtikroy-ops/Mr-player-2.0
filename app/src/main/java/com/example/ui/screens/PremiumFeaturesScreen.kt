@@ -239,7 +239,8 @@ fun PremiumFeaturesScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    val badge = if (feature.number < 100) "#${feature.number}" else "PRO"
+                                    val badge = feature.codeBadge
+                                        ?: if (feature.number < 100) "#${feature.number}" else "PRO"
                                     Surface(
                                         shape = CircleShape,
                                         color = theme.primary.copy(alpha = if (enabled) 0.22f else 0.10f)
@@ -389,8 +390,23 @@ fun PremiumFeaturesScreen(
                         label = "Enable All Premium Features",
                         icon = Icons.Rounded.LockOpen,
                         onClick = {
-                            onUpdateConfig { it.copy(enabledFeatures = PremiumFeatureId.defaultEnabledNames) }
+                            onUpdateConfig { it.copy(enabledFeatures = PremiumFeatureId.allNames) }
                             onShowMessage("All ${PremiumFeatureId.entries.size} premium features enabled!")
+                        },
+                        filled = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    PrismActionButton(
+                        label = "Disable Next-Gen (V/F/C/U)",
+                        icon = Icons.Rounded.Lock,
+                        onClick = {
+                            onUpdateConfig { cur ->
+                                val filtered = cur.enabledFeatures.filterNot { name ->
+                                    PremiumFeatureId.entries.firstOrNull { it.name == name }?.defaultOff == true
+                                }.toSet()
+                                cur.copy(enabledFeatures = filtered)
+                            }
+                            onShowMessage("All 17 Next-Gen features disabled")
                         },
                         filled = false,
                         modifier = Modifier.fillMaxWidth()

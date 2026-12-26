@@ -37,6 +37,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,9 +50,11 @@ import androidx.compose.ui.unit.dp
 import com.example.data.UpdateCheckState
 import com.example.model.EqPreset
 import com.example.model.PlayerSettings
+import com.example.ui.components.InlineExpandableDrawer
 import com.example.ui.components.PrismActionButton
 import com.example.ui.components.PrismSurfaceCard
 import com.example.ui.components.PrismText
+import com.example.ui.components.ThemeTactileChip
 import com.example.ui.theme.LocalPrismTheme
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -70,9 +76,14 @@ fun SettingsScreen(
     onCheckForUpdates: (String) -> Unit,
     onDismissUpdateState: () -> Unit,
     onShowMessage: (String) -> Unit,
+    expandableDrawersEnabled: Boolean = false,
+    tactileChipsEnabled: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val theme = LocalPrismTheme.current
+    var expandBackground by remember { mutableStateOf(true) }
+    var expandGestures by remember { mutableStateOf(false) }
+    var expandAudio by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -150,90 +161,89 @@ fun SettingsScreen(
         }
 
         item {
-            SectionHeader("BACKGROUND & FLOATING WINDOW")
-        }
-
-        item {
-            PrismSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    SettingsToggleRow(
-                        icon = Icons.Rounded.Headphones,
-                        title = "Background Play",
-                        subtitle = "Keep playing music & video audio even after closing or minimizing the app",
-                        checked = settings.backgroundPlayEnabled,
-                        testTag = "setting_bg_play_toggle",
-                        onToggle = { enabled -> onUpdateSettings { it.copy(backgroundPlayEnabled = enabled) } }
-                    )
-                    SettingsToggleRow(
-                        icon = Icons.Rounded.PictureInPictureAlt,
-                        title = "Auto Floating Screen (PiP)",
-                        subtitle = "Pressing Home while watching video automatically opens a floating window",
-                        checked = settings.autoPipEnabled,
-                        testTag = "setting_auto_pip_toggle",
-                        onToggle = { enabled -> onUpdateSettings { it.copy(autoPipEnabled = enabled) } }
-                    )
-                    SettingsToggleRow(
-                        icon = Icons.Rounded.ScreenRotation,
-                        title = "Auto-Rotate by Video Orientation",
-                        subtitle = "Rotate screen to match landscape/portrait videos even if phone Auto-Rotate is OFF",
-                        checked = settings.autoRotateByVideo,
-                        testTag = "setting_auto_rotate_video_toggle",
-                        onToggle = { enabled -> onUpdateSettings { it.copy(autoRotateByVideo = enabled) } }
-                    )
-                }
+            SettingsGroupContainer(
+                title = "Background & Floating Window",
+                subtitle = "Background play, PiP window & auto-rotate",
+                icon = Icons.Rounded.PictureInPictureAlt,
+                expandable = expandableDrawersEnabled,
+                expanded = expandBackground,
+                onToggle = { expandBackground = !expandBackground }
+            ) {
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Headphones,
+                    title = "Background Play",
+                    subtitle = "Keep playing music & video audio even after closing or minimizing the app",
+                    checked = settings.backgroundPlayEnabled,
+                    testTag = "setting_bg_play_toggle",
+                    onToggle = { enabled -> onUpdateSettings { it.copy(backgroundPlayEnabled = enabled) } }
+                )
+                SettingsToggleRow(
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    title = "Auto Floating Screen (PiP)",
+                    subtitle = "Pressing Home while watching video automatically opens a floating window",
+                    checked = settings.autoPipEnabled,
+                    testTag = "setting_auto_pip_toggle",
+                    onToggle = { enabled -> onUpdateSettings { it.copy(autoPipEnabled = enabled) } }
+                )
+                SettingsToggleRow(
+                    icon = Icons.Rounded.ScreenRotation,
+                    title = "Auto-Rotate by Video Orientation",
+                    subtitle = "Rotate screen to match landscape/portrait videos even if phone Auto-Rotate is OFF",
+                    checked = settings.autoRotateByVideo,
+                    testTag = "setting_auto_rotate_video_toggle",
+                    onToggle = { enabled -> onUpdateSettings { it.copy(autoRotateByVideo = enabled) } }
+                )
             }
         }
 
         item {
-            SectionHeader("GESTURES, WATERMARK & HDR")
-        }
-
-        item {
-            PrismSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    SettingsToggleRow(
-                        icon = Icons.Rounded.Swipe,
-                        title = "Seek Watermark Overlay",
-                        subtitle = "Show exact delta & timestamps while sliding horizontally",
-                        checked = settings.seekWatermarkEnabled,
-                        testTag = "setting_watermark_toggle",
-                        onToggle = { enabled -> onUpdateSettings { it.copy(seekWatermarkEnabled = enabled) } }
+            SettingsGroupContainer(
+                title = "Gestures, Watermark & HDR",
+                subtitle = "Seek duration (${settings.doubleTapSeekSeconds}s), swipe gestures & HDR boost",
+                icon = Icons.Rounded.TouchApp,
+                expandable = expandableDrawersEnabled,
+                expanded = expandGestures,
+                onToggle = { expandGestures = !expandGestures }
+            ) {
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Swipe,
+                    title = "Seek Watermark Overlay",
+                    subtitle = "Show exact delta & timestamps while sliding horizontally",
+                    checked = settings.seekWatermarkEnabled,
+                    testTag = "setting_watermark_toggle",
+                    onToggle = { enabled -> onUpdateSettings { it.copy(seekWatermarkEnabled = enabled) } }
+                )
+                SettingsToggleRow(
+                    icon = Icons.Rounded.TouchApp,
+                    title = "Touch Slide Gestures",
+                    subtitle = "Horizontal seek, left-side brightness & right-side volume swipe",
+                    checked = settings.swipeGesturesEnabled,
+                    testTag = "setting_gestures_toggle",
+                    onToggle = { enabled -> onUpdateSettings { it.copy(swipeGesturesEnabled = enabled) } }
+                )
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Hd,
+                    title = "4K HDR Vivid Boost",
+                    subtitle = "Enhanced dynamic contrast glow and crisp UI accents",
+                    checked = settings.hdrBoostEnabled,
+                    testTag = "setting_hdr_toggle",
+                    onToggle = { enabled -> onUpdateSettings { it.copy(hdrBoostEnabled = enabled) } }
+                )
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(
+                        "Double-Tap Seek Duration",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = theme.textPrimary
                     )
-                    SettingsToggleRow(
-                        icon = Icons.Rounded.TouchApp,
-                        title = "Touch Slide Gestures",
-                        subtitle = "Horizontal seek, left-side brightness & right-side volume swipe",
-                        checked = settings.swipeGesturesEnabled,
-                        testTag = "setting_gestures_toggle",
-                        onToggle = { enabled -> onUpdateSettings { it.copy(swipeGesturesEnabled = enabled) } }
-                    )
-                    SettingsToggleRow(
-                        icon = Icons.Rounded.Hd,
-                        title = "4K HDR Vivid Boost",
-                        subtitle = "Enhanced dynamic contrast glow and crisp UI accents",
-                        checked = settings.hdrBoostEnabled,
-                        testTag = "setting_hdr_toggle",
-                        onToggle = { enabled -> onUpdateSettings { it.copy(hdrBoostEnabled = enabled) } }
-                    )
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(
-                            "Double-Tap Seek Duration",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = theme.textPrimary
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(5, 10, 15, 30).forEach { sec ->
-                                FilterChip(
-                                    selected = settings.doubleTapSeekSeconds == sec,
-                                    onClick = { onUpdateSettings { it.copy(doubleTapSeekSeconds = sec) } },
-                                    label = { Text("${sec}s") },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = theme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                )
-                            }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(5, 10, 15, 30).forEach { sec ->
+                            SettingsOptionChip(
+                                label = "${sec}s",
+                                selected = settings.doubleTapSeekSeconds == sec,
+                                useTactile = tactileChipsEnabled,
+                                onClick = { onUpdateSettings { it.copy(doubleTapSeekSeconds = sec) } }
+                            )
                         }
                     }
                 }
@@ -241,51 +251,49 @@ fun SettingsScreen(
         }
 
         item {
-            SectionHeader("AMBIENT SYNC & AUDIO ENGINE")
-        }
-
-        item {
-            PrismSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(bottom = 10.dp)) {
-                    SettingsToggleRow(
-                        icon = Icons.Rounded.GraphicEq,
-                        title = "Ambient Music Beat Sync",
-                        subtitle = "Drives Theme 8 live color shifts and jumping text reaction",
-                        checked = settings.ambientVisualizerEnabled,
-                        testTag = "setting_ambient_toggle",
-                        onToggle = { enabled ->
-                            onUpdateSettings { it.copy(ambientVisualizerEnabled = enabled) }
-                            if (enabled) onRequestVisualizerPermission()
-                        }
-                    )
-                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        Text("Equalizer Preset", style = MaterialTheme.typography.labelLarge, color = theme.textPrimary)
-                        Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            EqPreset.entries.forEach { preset ->
-                                FilterChip(
-                                    selected = settings.eqPreset == preset,
-                                    onClick = { onUpdateSettings { it.copy(eqPreset = preset) } },
-                                    label = { Text(preset.label, style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = theme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Bass Boost", style = MaterialTheme.typography.bodyMedium, color = theme.textPrimary)
-                            Text("${settings.bassBoostStrength / 10}%", style = MaterialTheme.typography.labelMedium, color = theme.primary)
-                        }
-                        Slider(
-                            value = settings.bassBoostStrength.toFloat(),
-                            onValueChange = { v -> onUpdateSettings { it.copy(bassBoostStrength = v.toInt()) } },
-                            valueRange = 0f..1000f,
-                            colors = SliderDefaults.colors(thumbColor = theme.sliderThumb, activeTrackColor = theme.sliderActive)
-                        )
+            SettingsGroupContainer(
+                title = "Ambient Sync & Audio Engine",
+                subtitle = "EQ: ${settings.eqPreset.label} • Bass ${settings.bassBoostStrength / 10}%",
+                icon = Icons.Rounded.GraphicEq,
+                expandable = expandableDrawersEnabled,
+                expanded = expandAudio,
+                onToggle = { expandAudio = !expandAudio }
+            ) {
+                SettingsToggleRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Ambient Music Beat Sync",
+                    subtitle = "Drives Theme 8 live color shifts and jumping text reaction",
+                    checked = settings.ambientVisualizerEnabled,
+                    testTag = "setting_ambient_toggle",
+                    onToggle = { enabled ->
+                        onUpdateSettings { it.copy(ambientVisualizerEnabled = enabled) }
+                        if (enabled) onRequestVisualizerPermission()
                     }
+                )
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text("Equalizer Preset", style = MaterialTheme.typography.labelLarge, color = theme.textPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EqPreset.entries.forEach { preset ->
+                            SettingsOptionChip(
+                                label = preset.label,
+                                selected = settings.eqPreset == preset,
+                                useTactile = tactileChipsEnabled,
+                                onClick = { onUpdateSettings { it.copy(eqPreset = preset) } }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Bass Boost", style = MaterialTheme.typography.bodyMedium, color = theme.textPrimary)
+                        Text("${settings.bassBoostStrength / 10}%", style = MaterialTheme.typography.labelMedium, color = theme.primary)
+                    }
+                    Slider(
+                        value = settings.bassBoostStrength.toFloat(),
+                        onValueChange = { v -> onUpdateSettings { it.copy(bassBoostStrength = v.toInt()) } },
+                        valueRange = 0f..1000f,
+                        colors = SliderDefaults.colors(thumbColor = theme.sliderThumb, activeTrackColor = theme.sliderActive)
+                    )
                 }
             }
         }
@@ -363,6 +371,61 @@ private fun SectionHeader(title: String) {
         color = theme.primary,
         modifier = Modifier.padding(start = 6.dp, top = 6.dp)
     )
+}
+
+@Composable
+private fun SettingsGroupContainer(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    expandable: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    if (expandable) {
+        InlineExpandableDrawer(
+            title = title,
+            subtitle = subtitle,
+            icon = icon,
+            expanded = expanded,
+            onToggle = onToggle,
+            content = content
+        )
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(title.uppercase())
+            PrismSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    content = content
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsOptionChip(
+    label: String,
+    selected: Boolean,
+    useTactile: Boolean,
+    onClick: () -> Unit
+) {
+    val theme = LocalPrismTheme.current
+    if (useTactile) {
+        ThemeTactileChip(label = label, selected = selected, onClick = onClick)
+    } else {
+        FilterChip(
+            selected = selected,
+            onClick = onClick,
+            label = { Text(label) },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = theme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+            )
+        )
+    }
 }
 
 @Composable

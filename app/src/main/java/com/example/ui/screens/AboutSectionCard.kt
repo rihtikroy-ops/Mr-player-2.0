@@ -69,6 +69,10 @@ fun AboutSectionCard(
     val theme = LocalPrismTheme.current
     val context = LocalContext.current
     var showFeatures by remember { mutableStateOf(true) }
+    var showThemes by remember { mutableStateOf(false) }
+    var showControls by remember { mutableStateOf(false) }
+    var showPremium by remember { mutableStateOf(false) }
+    var showUx by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
 
     val cleanRepo = updateRepo.trim()
@@ -209,39 +213,39 @@ fun AboutSectionCard(
 
             AboutInfoRow(
                 icon = Icons.Rounded.Code,
-                label = "Programming Language",
-                value = "Kotlin (Android SDK • Gradle Kotlin DSL • Version Catalog TOML)",
+                label = "Language & Build Toolchain",
+                value = "Kotlin 2.4.21 • AGP 9.1.1 • Gradle Kotlin DSL • Version Catalog TOML • minSdk 24 / targetSdk 36 / compileSdk 36",
                 onClick = null,
                 testTag = "about_language_row"
             )
             AboutInfoRow(
                 icon = Icons.Rounded.Info,
-                label = "UI & Architecture",
-                value = "Jetpack Compose • Material Design 3 • MVVM • Coroutines & StateFlow • GPU Canvas Shaders",
+                label = "UI, Shaders & Architecture",
+                value = "Jetpack Compose (Material 3) • MVVM (ViewModel + StateFlow) • AGSL RuntimeShaders (API 33+) • GPU Canvas Shaders • 36 Kotlin Modules",
                 onClick = null,
                 testTag = "about_ui_row"
             )
             AboutInfoRow(
                 icon = Icons.Rounded.PlayCircle,
                 label = "Media, Codecs & Storage",
-                value = "Media3 ExoPlayer 1.5 • FFmpeg Audio Decoder (AC3 / E-AC3 / AC-4 / AAC3 / DTS / TrueHD) • DataStore • MediaStore & SAF • Coil LruCache • JSON Cold-Start Cache",
+                value = "Media3 ExoPlayer 1.5.1 • Jellyfin FFmpeg Audio Decoder 1.5.0+1 (AC3 / E-AC3 / AC-4 / AAC3 / DTS / TrueHD / FLAC / Opus) • DataStore Preferences • MediaStore & SAF • Coil + LruCache • JSON Cold-Start Cache",
                 onClick = null,
                 testTag = "about_engine_row"
             )
             AboutInfoRow(
                 icon = Icons.Rounded.AutoAwesome,
-                label = "Security & Sensors",
-                value = "AndroidX BiometricPrompt (Fingerprint) • SHA-256 Admin & Vault Hashing • Accelerometer/Gravity Sensor Parallax & Physics Engine",
+                label = "Security, Sensors & Refresh",
+                value = "AndroidX BiometricPrompt (Fingerprint) • SHA-256 Constant-Time Hashing • SensorManager Parallax & Gravity Physics • Native 90/120/144Hz Display Mode Control",
                 onClick = null,
                 testTag = "about_ai_row"
             )
 
             HorizontalDivider(color = theme.borderColor.copy(alpha = 0.35f))
 
-            // Expandable Features Overview
+            // Expandable Core Features Overview
             ExpandableAboutHeader(
                 icon = Icons.Rounded.AutoAwesome,
-                title = "All Features, Themes & Buttons in Mr Player 2.0",
+                title = "Core Features & Codec Engine",
                 expanded = showFeatures,
                 onClick = { showFeatures = !showFeatures },
                 testTag = "about_features_toggle"
@@ -252,28 +256,123 @@ fun AboutSectionCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val features = listOf(
-                        "Fast 2-Phase Library Engine: Instant cold-start JSON cache (<15ms) followed by Phase-1 MediaStore scan and Phase-2 deep .dot hidden folder scan (.secret, .nomedia, SD cards & SAF).",
-                        "Multi-Select File Manager: Long-hold any folder/file (with haptic feedback) or tap Checklist icon to reveal floating Copy, Move (with inline New Folder), and Delete bar.",
-                        "Universal Audio & Video Codec Engine: Hardware 4K video decoding paired with bundled Jellyfin Media3 FFmpeg audio decoder for AC3, E-AC3 (Dolby Digital Plus / Atmos core), AC-4, AAC/HE-AAC/AAC3, ADTS, DTS, DTS-HD, TrueHD, WMA, ALAC, FLAC, and Opus with codec/channel track badges.",
-                        "Separate Folder & File View Modes (List, Compact List, 2-Grid, 3-Grid) plus customizable metadata toggles (Size, Count, Types, Created Date, 48h NEW badge, Last Opened, full Path).",
-                        "14 Live HDR Themes Studio: Flat Color Pro, Neon Glow, Frosty Freeze, Custom Studio, Ambient Music Beat Sync, Sunset Tropical + 8 PRO Themes (Fully Animated, Liquid Glass, Lava Hot, Live Thunderstorm UI, Magnetic Ferrofluid, Mercury Liquid Metal, Phoenix Ember Ash, Living Moss Raindrop) — all with per-theme custom wallpaper overrides.",
-                        "Premium Features Admin Panel: Protected by Admin credentials and Android Fingerprint (BiometricPrompt) so only the owner can enable/disable any PRO theme or feature and tune live intensity sliders.",
-                        "PRO Interactive & Physics Tools: Gyroscope Parallax Depth (#25), Tactile Gravity Folder Pile (#26), X-Ray Folder Peek (#28), Color-Bleed Edge Lighting (#29), Elastic Scroll Squish (#30), and Two-Finger Pinch-to-Morph Layout (#32).",
-                        "PRO Playback & Security Tools: One-tap Boost Clarity HDR (#39), Smart Volume Overload Slider 0–300% using LoudnessEnhancer (#40), Biometric Stealth Vault with real & Decoy PIN (#49), Gesture Macro Studio (#59), and Time-Line Calendar Wall (#60).",
-                        "Core Player Controls: Auto-Rotate by Video Orientation (overrides phone Auto-Rotate OFF), Background Play Service, Auto Floating PiP, Seek Watermark Delta, Brightness/Volume swipes, Speed (0.25x–4.0x), A-B Loop, Sleep Timer, 5-Band EQ & Bass Boost, Stream URLs, and GitHub APK Update Checker."
+                        "Fast 2-Phase Library Engine: Instant cold-start JSON disk cache followed by Phase-1 MediaStore scan and Phase-2 deep .dot hidden folder scan (.secret, .nomedia, SD cards & SAF).",
+                        "Multi-Select File Manager: Long-hold any folder/file (haptic feedback) or tap Checklist icon to open the floating Copy, Move (with inline New Folder creation), and Delete action bar.",
+                        "Universal Audio & Video Codec Engine: Hardware 4K video decoding paired with bundled Jellyfin Media3 FFmpeg audio decoder for AC3, E-AC3 (Dolby Digital Plus / Atmos core), AC-4, AAC / HE-AAC / AAC3 / ADTS, DTS, DTS-HD, TrueHD, WMA, ALAC, FLAC, and Opus.",
+                        "Audio FX & Playback Service: Foreground MediaSession background playback, 5-band Equalizer presets (Flat, HDR Cinema, Bass Turbo, Vocal Crisp, Concert, Night), Bass Boost, LoudnessEnhancer (up to 300% Overload), Sleep Timer & A-B Loop.",
+                        "Network Streaming & Updates: Play HLS (.m3u8), MP4, MKV, MP3 live URLs and check GitHub releases directly inside Settings → Updates & Releases."
                     )
-                    features.forEach { line ->
-                        BulletLine(text = line)
-                    }
+                    features.forEach { line -> BulletLine(text = line) }
                 }
             }
 
             HorizontalDivider(color = theme.borderColor.copy(alpha = 0.35f))
 
-            // Expandable How to Operate Guide
+            // Expandable 14 Live Themes Catalog
+            ExpandableAboutHeader(
+                icon = Icons.Rounded.Info,
+                title = "All 14 Live Themes (+1 Coming Soon)",
+                expanded = showThemes,
+                onClick = { showThemes = !showThemes },
+                testTag = "about_themes_toggle"
+            )
+            AnimatedVisibility(visible = showThemes) {
+                Column(
+                    modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val themes = listOf(
+                        "Standard (Always Available): 1. Flat Color Pro (full color/gradient/depth/corner editor) • 2. Neon Glow (pitch-dark HDR electric cyan/magenta/lime) • 3. Frosty Freeze (glacial crystal glass) • 7. Custom Studio (gallery image & tint per UI slot) • 8. Ambient Music (beat-reactive color sync) • 9. Sunset Tropical (golden-hour coral glass).",
+                        "PRO Themes (Admin Panel Controlled): 4. Fully Animated (living aurora ribbons & kinetic controls) • 5. Liquid Glass (clear fluid glass reacting to touch + optional AGSL refraction/dispersion) • 6. Lava Hot (cracked volcanic basalt rock tabs/folders + molten magma glow + optional heat distortion) • 11. Thunderstorm UI (#4) • 12. Magnetic Ferrofluid (#5) • 13. Mercury Liquid Metal (#8) • 14. Phoenix Ember Ash (#9) • 15. Living Moss Raindrop (#11).",
+                        "Slot 10: Reserved holographic Coming Soon theme. Every theme supports custom per-theme wallpaper image overrides and instant Reset Theme."
+                    )
+                    themes.forEach { line -> BulletLine(text = line) }
+                }
+            }
+
+            HorizontalDivider(color = theme.borderColor.copy(alpha = 0.35f))
+
+            // Expandable Buttons, Menus & Settings Options
+            ExpandableAboutHeader(
+                icon = Icons.Rounded.Code,
+                title = "Buttons, Menus, Tabs & Settings Options",
+                expanded = showControls,
+                onClick = { showControls = !showControls },
+                testTag = "about_controls_toggle"
+            )
+            AnimatedVisibility(visible = showControls) {
+                Column(
+                    modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val controls = listOf(
+                        "Navigation Chrome: Bottom Navigation Bar (phones) / Navigation Rail (tablets & foldables ≥600dp) with Library & Settings tabs — Themes Studio lives cleanly inside Settings.",
+                        "Library Header & Quick Buttons: + Add Menu (Add Folder, Pick File, Stream URL, Vault, Calendar, Gravity, X-Ray Peek), Search Toggle, Select Mode Checklist, View Mode (List / Compact / 2-Grid / 3-Grid independently for Folders & Files), Info Fields Tune Sheet (Size, Count, File Types, Created Date, 48h NEW Badge, Last Opened, Full Path), and Hidden .dot Folder Eye Toggle.",
+                        "Library Tabs & Dock: Folders, Videos, Music & Streams tabs (classic FilterChips or U7 Sliding Glass Blob when enabled), MiniPlayer Dock with Play/Pause/Seek, and Floating Copy/Move/Delete Selection Bar.",
+                        "Player Screen Buttons & Tools: Back, Title/HDR/Background Badges, Floating PiP, Audio/Subtitle Tracks Dialog, Manual Rotate (plus Auto-Rotate by Video Orientation), Speed (0.25x–4.0x), Aspect Ratio (Fit/Fill/Zoom/16:9/4:3), EQ, A-B Loop, Sleep Timer, HDR Toggle, Clarity HDR (PRO), Vol+ Overload (PRO), Seekbar with optimistic scrub + live watermark, Lock/Unlock, Prev/Play-Pause/Next, Repeat Mode.",
+                        "Player Gestures: Tap to toggle controls, Double-Tap Left/Right/Center (customizable seek 5s/10s/15s/30s or macros), Horizontal Swipe live seek with delta watermark (reads live position so forward always moves forward), Left-Side Vertical Brightness Swipe, Right-Side Vertical Volume Swipe.",
+                        "Settings Controls: Show Hidden .dot Folders, All Files Access prompt (Android 11+), Background Play, Auto Floating PiP, Auto-Rotate by Video, Seek Watermark, Touch Slide Gestures, 4K HDR Vivid Boost, Double-Tap Seek Chips, Ambient Beat Sync (MIC permission), EQ Preset Chips, Bass Boost Slider, Themes Studio, Reset Theme, Premium Features Admin, GitHub Update Checker & About."
+                    )
+                    controls.forEach { line -> BulletLine(text = line) }
+                }
+            }
+
+            HorizontalDivider(color = theme.borderColor.copy(alpha = 0.35f))
+
+            // Expandable 36 Premium Features Admin Panel Catalog
+            ExpandableAboutHeader(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Premium Admin Panel (All 36 Controlled Features)",
+                expanded = showPremium,
+                onClick = { showPremium = !showPremium },
+                testTag = "about_premium_toggle"
+            )
+            AnimatedVisibility(visible = showPremium) {
+                Column(
+                    modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val prem = listOf(
+                        "Security Gate: Admin Panel is protected by owner credentials (SHA-256 constant-time hash verification — no plaintext password stored in UI/docs) and optional Android Fingerprint (BiometricPrompt).",
+                        "8 PRO Live Themes: Liquid Glass, Lava Hot, Fully Animated, Thunderstorm (#4), Ferrofluid (#5), Mercury Metal (#8), Phoenix Ember (#9), Living Moss (#11).",
+                        "11 Interactive, Playback & Security PRO Tools: Gyroscope Parallax (#25 with slider), Gravity Folder Pile (#26 physics sandbox), X-Ray Folder Peek (#28 filmstrip), Color-Bleed Edge Lighting (#29 with slider), Elastic Scroll Squish (#30), Pinch-to-Morph Layout (#32), Boost Clarity HDR (#39), Volume Overload 0–300% (#40 with ceiling slider), Biometric Stealth Vault (#49 with Primary & Decoy PINs), Gesture Macro Studio (#59), Time-Line Calendar Wall (#60).",
+                        "17 Next-Gen Shaders, Playback & UI Upgrades (ALL default OFF — enable manually in Admin Panel): V1 AGSL Liquid Glass Refraction • V2 Physical Chromatic Dispersion • V4 144fps contentType Pipeline • V5 Native 90/120/144Hz Display Refresh Lock • V7 Lava Magma Heat Distortion • V15 Animated Vector Icon Morphing • F1 Seekbar Hover Frame Preview • F11 Smart Resume & Progress Bar • F13 Hold Right-Side 2.0x Turbo Speed • C4 Unified Search + Recent History • U1 Morphing Liquid Pill Menu • U4 Radial Thumb-Arc Quick Menu • U7 Segmented Sliding Glass Tabs • U11 Expanding Floating Action Fan • U14 Hold-to-Delete 1s Ring Button • U15 Theme-Shaped Tactile Chips • U16 Inline Expandable Settings Drawers."
+                    )
+                    prem.forEach { line -> BulletLine(text = line) }
+                }
+            }
+
+            HorizontalDivider(color = theme.borderColor.copy(alpha = 0.35f))
+
+            // Expandable UI / UX Architecture
+            ExpandableAboutHeader(
+                icon = Icons.Rounded.Info,
+                title = "UI / UX Design & Performance Architecture",
+                expanded = showUx,
+                onClick = { showUx = !showUx },
+                testTag = "about_ux_toggle"
+            )
+            AnimatedVisibility(visible = showUx) {
+                Column(
+                    modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val ux = listOf(
+                        "Edge-to-Edge Adaptive Layout: Full WindowInsets.safeDrawing support, fluid BoxWithConstraints sizing, NavigationRail on tablets/foldables, and minimum 48dp touch targets across buttons, icons & seekbars.",
+                        "Zero-Blur Transparent Readability: Uses pure GPU multi-stop Canvas shaders and optional API 33+ AGSL RuntimeShaders (zero Modifier.blur() haze or frosted boxes around text) for razor-sharp contrast on every wallpaper.",
+                        "Draw-Phase Animation Engine: Single shared LocalPrismAnimPhase driving live borders, molten cracks, liquid glints, lightning & aurora particles strictly in draw/graphicsLayer phase for butter-smooth frame pacing.",
+                        "Clean Modular Codebase: 36 focused Kotlin files across model/, data/, player/, ui/theme/, ui/components/, and ui/screens/, paired with 12 drawable assets (adaptive icon + HDR theme wallpapers)."
+                    )
+                    ux.forEach { line -> BulletLine(text = line) }
+                }
+            }
+
+            HorizontalDivider(color = theme.borderColor.copy(alpha = 0.35f))
+
+            // Expandable How to Operate & Rebuild Guide
             ExpandableAboutHeader(
                 icon = Icons.Rounded.MenuBook,
-                title = "How to Operate (Quick Guide)",
+                title = "How to Operate & Rebuild from GitHub",
                 expanded = showGuide,
                 onClick = { showGuide = !showGuide },
                 testTag = "about_guide_toggle"
@@ -284,12 +383,11 @@ fun AboutSectionCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val steps = listOf(
-                        "Library & Hidden Folders: Grant Media & All Files Access once so .dot folders and AC3/EAC3/AAC3 files appear automatically. Use View Mode & Tune icons to customize layout and visible metadata.",
-                        "Copy / Move / Delete: Long-hold any folder or file (or tap the Select Checklist button) to activate the bottom Copy / Move / Delete action bar.",
-                        "Quick Tools (+ Menu): Tap + at top-right to open files (including AC3/EAC3/AAC3), add SAF folders, play live streams, or launch X-Ray Peek, Calendar Wall, Gravity Folder Pile, and Stealth Vault.",
-                        "Pinch-to-Morph Layout: Use two fingers inside the Library to smoothly switch between List, 2-Column Grid, and 3-Column Grid.",
-                        "Video Player Controls: Double-tap left/right or long-press (customizable in Gesture Macro Studio), swipe horizontally for watermark seek, swipe left/right sides for brightness/volume, tap Clarity for HDR boost, or Vol+ for 0–300% Overload Boost.",
-                        "Themes & Premium Admin: Open Settings → Themes Studio to switch live themes & custom wallpapers. Open Settings → Premium Features and verify with Admin credentials or Fingerprint to enable/disable PRO themes, adjust parallax/edge glow/overload sliders, configure Vault PINs, and customize Gesture Macros."
+                        "Permissions & Hidden Files: Allow Media & All Files Access once so .dot hidden folders and AC3/EAC3/AAC3 media load automatically.",
+                        "Copy / Move / Delete: Long-hold any folder or file (or tap Checklist icon) to open Copy / Move / Delete. Enable U14 in Admin Panel for 1-second Hold-to-Delete protection.",
+                        "Player & Gestures: Double-tap sides to seek, swipe horizontally for watermark seek, swipe left/right vertically for brightness/volume, enable F1/F13/U4 in Admin Panel for frame preview, right-side hold 2.0x turbo, and radial arc menu.",
+                        "Admin Panel Control: Open Settings → Premium Features, verify with Admin credentials or Fingerprint, and manually toggle any of the 36 features (or tap Disable Next-Gen to reset all 17 V/F/C/U toggles).",
+                        "Clone & Rebuild: git clone https://github.com/rihtikroy-ops/Mr-player-2.0.git → Open in Android Studio (JDK 17+, AGP 9.1.1) → Gradle Sync (Version Catalog libs.versions.toml) → Run on Android 7.0+ (minSdk 24)."
                     )
                     steps.forEachIndexed { idx, step ->
                         BulletLine(text = "${idx + 1}. $step")

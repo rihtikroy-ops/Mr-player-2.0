@@ -24,6 +24,7 @@ import com.example.model.GestureMacroSlot
 import com.example.model.AdminAuthHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -106,6 +107,8 @@ class PreferencesRepository(private val context: Context) {
         val UPDATE_REPO = stringPreferencesKey("update_github_repo")
         val THEME_BG_OVERRIDES = stringSetPreferencesKey("theme_bg_overrides")
         val RESUME_PREFIX = "resume_"
+        val RESUME_MAP = stringSetPreferencesKey("resume_positions_map")
+        val RECENT_SEARCHES = stringSetPreferencesKey("recent_search_history")
 
         // Premium Features & Admin Control Panel
         val PREM_ENABLED = stringSetPreferencesKey("prem_enabled_features")
@@ -154,6 +157,29 @@ class PreferencesRepository(private val context: Context) {
                 showPath = prefs[Keys.DISP_PATH] ?: true
             )
         )
+    }
+
+    val resumePositionsFlow: Flow<Map<String, Long>> = context.prismDataStore.data.map { prefs ->
+        val rawSet = prefs[Keys.RESUME_MAP] ?: emptySet()
+        buildMap {
+            rawSet.forEach { entry ->
+                val idx = entry.lastIndexOf('|')
+                if (idx > 0) {
+                    val id = entry.substring(0, idx)
+                    val pos = entry.substring(idx + 1).toLongOrNull() ?: 0L
+                    if (pos > 0L) put(id, pos)
+                }
+            }
+        }
+    }
+
+    val recentSearchesFlow: Flow<List<String>> = context.prismDataStore.data.map { prefs ->
+        val rawSet = prefs[Keys.RECENT_SEARCHES] ?: emptySet()
+        rawSet.mapNotNull { entry ->
+            val idx = entry.lastIndexOf('|')
+            if (idx > 0) entry.substring(0, idx) to (entry.substring(idx + 1).toLongOrNull() ?: 0L)
+            else null
+        }.sortedByDescending { it.second }.map { it.first }.take(12)
     }
 
     val lastOpenedFlow: Flow<Map<String, Long>> = context.prismDataStore.data.map { prefs ->
@@ -473,19 +499,60 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun saveResumePosition(mediaId: String, positionMs: Long) {
-        val key = longPreferencesKey("${Keys.RESUME_PREFIX}${mediaId.hashCode()}")
-        context.prismDataStore.edit { it[key] = positionMs }
+    suspend fun saveResumePosition(mediaId: String, positionMs: Long, durationMs: Long = 0L) {
+        val cleanId = mediaId.trim().replace("|", "_")
+        if (cleanId.isBlank()) return
+        val completed = durationMs > 0L && positionMs >= (durationMs * 0.94f).toLong()
+        val key = longPreferencesKey("${Keys.RESUME_PREFIX}${cleanId.hashCode()}")
+        context.prismDataStore.edit { p ->
+            val current = (p[Keys.RESUME_MAP] ?: emptySet())
+                .filterNot { it.startsWith("$cleanId|") }
+                .toMutableSet()
+            if (completed || positionMs < 5_000L) {
+                p.remove(key)
+            } else {
+                p[key] = positionMs
+                current.add("$cleanId|$positionMs")
+                // Keep bounded to latest 160 items for fast disk I/O
+                val trimmed = if (current.size > 160) current.toList().takeLast(160).toSet() else current
+                p[Keys.RESUME_MAP] = trimmed
+                return@edit
+            }
+            p[Keys.RESUME_MAP] = current
+        }
     }
 
     suspend fun getResumePosition(mediaId: String): Long {
         val key = longPreferencesKey("${Keys.RESUME_PREFIX}${mediaId.hashCode()}")
-        var result = 0L
-        context.prismDataStore.data.collect { prefs ->
-            result = prefs[key] ?: 0L
-            return@collect
+        return context.prismDataStore.data.first()[key] ?: 0L
+    }
+
+    suspend fun addRecentSearch(query: String) {
+        val clean = query.trim().replace("|", " ")
+        if (clean.length < 2) return
+        val now = System.currentTimeMillis()
+        context.prismDataStore.edit { p ->
+            val next = (p[Keys.RECENT_SEARCHES] ?: emptySet())
+                .filterNot { it.substringBeforeLast('|').equals(clean, ignoreCase = true) }
+                .toMutableList()
+            next.add("$clean|$now")
+            val trimmed = next.sortedByDescending { it.substringAfterLast('|').toLongOrNull() ?: 0L }
+                .take(12).toSet()
+            p[Keys.RECENT_SEARCHES] = trimmed
         }
-        return result
+    }
+
+    suspend fun removeRecentSearch(query: String) {
+        val clean = query.trim()
+        context.prismDataStore.edit { p ->
+            p[Keys.RECENT_SEARCHES] = (p[Keys.RECENT_SEARCHES] ?: emptySet())
+                .filterNot { it.substringBeforeLast('|').equals(clean, ignoreCase = true) }
+                .toSet()
+        }
+    }
+
+    suspend fun clearRecentSearches() {
+        context.prismDataStore.edit { it.remove(Keys.RECENT_SEARCHES) }
     }
 
     suspend fun copyThemeBgImageToInternal(themeId: AppThemeId, uri: Uri): String? =

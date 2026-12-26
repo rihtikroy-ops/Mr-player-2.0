@@ -101,6 +101,7 @@ import com.example.model.PremiumFeatureId
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SportsEsports
+import com.example.ui.components.ExpandingFabFan
 import com.example.ui.components.FolderTransitionOverlay
 import com.example.ui.components.LocalPrismAnimPhase
 import com.example.ui.components.MediaThumbnail
@@ -108,6 +109,9 @@ import com.example.ui.components.PrismActionButton
 import com.example.ui.components.PrismMediaProgressBar
 import com.example.ui.components.PrismSurfaceCard
 import com.example.ui.components.PrismText
+import com.example.ui.components.RadialActionItem
+import com.example.ui.components.SlidingGlassTabBar
+import com.example.ui.components.UnifiedSearchOverlay
 import com.example.ui.theme.LocalPrismTheme
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -149,6 +153,11 @@ fun LibraryScreen(
     onOpenCalendarWall: () -> Unit = {},
     onOpenGravityPile: () -> Unit = {},
     onOpenVault: () -> Unit = {},
+    resumePositions: Map<String, Long> = emptyMap(),
+    recentSearches: List<String> = emptyList(),
+    onAddRecentSearch: (String) -> Unit = {},
+    onRemoveRecentSearch: (String) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val theme = LocalPrismTheme.current
@@ -172,6 +181,7 @@ fun LibraryScreen(
     var showDestDialog by remember { mutableStateOf(false) }
     var destDialogIsMove by remember { mutableStateOf(false) }
     var xrayFolder by remember { mutableStateOf<MediaFolder?>(null) }
+    var showFabFan by remember { mutableStateOf(false) }
 
     val clearSelection: () -> Unit = {
         selectionMode = false
@@ -650,34 +660,53 @@ fun LibraryScreen(
                 }
             }
 
-            // Expandable Search bar
-            item(key = "search") {
+            // C4: Unified Floating Search Bar with clearable Recent Search History chips (or classic search when disabled)
+            item(key = "search", contentType = if (premiumConfig.isEnabled(PremiumFeatureId.PIPELINE_144FPS_LAYERS)) "search" else null) {
                 AnimatedVisibility(visible = showSearch, enter = fadeIn(), exit = fadeOut()) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search folders, videos, audio...", color = theme.textSecondary) },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = theme.primary) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = theme.primary,
-                            unfocusedBorderColor = theme.borderColor,
-                            focusedTextColor = theme.textPrimary,
-                            unfocusedTextColor = theme.textPrimary,
-                            focusedContainerColor = if (theme.liquidEnabled) Color.White.copy(alpha = 0.08f) else Color.Transparent,
-                            unfocusedContainerColor = if (theme.liquidEnabled) Color.White.copy(alpha = 0.04f) else Color.Transparent
-                        ),
-                        shape = RoundedCornerShape(theme.cornerRadius),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("library_search_input")
-                    )
+                    if (premiumConfig.isEnabled(PremiumFeatureId.UNIFIED_SEARCH_HISTORY)) {
+                        UnifiedSearchOverlay(
+                            query = searchQuery,
+                            recentSearches = recentSearches,
+                            onQueryChange = { searchQuery = it },
+                            onSubmitSearch = { term ->
+                                val clean = term.trim()
+                                if (clean.isNotBlank()) onAddRecentSearch(clean)
+                            },
+                            onRemoveHistory = onRemoveRecentSearch,
+                            onClearHistory = onClearRecentSearches,
+                            onClose = {
+                                if (searchQuery.isNotBlank()) onAddRecentSearch(searchQuery.trim())
+                                showSearch = false
+                                searchQuery = ""
+                            }
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search folders, videos, audio...", color = theme.textSecondary) },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = theme.primary) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = theme.primary,
+                                unfocusedBorderColor = theme.borderColor,
+                                focusedTextColor = theme.textPrimary,
+                                unfocusedTextColor = theme.textPrimary,
+                                focusedContainerColor = if (theme.liquidEnabled) Color.White.copy(alpha = 0.08f) else Color.Transparent,
+                                unfocusedContainerColor = if (theme.liquidEnabled) Color.White.copy(alpha = 0.04f) else Color.Transparent
+                            ),
+                            shape = RoundedCornerShape(theme.cornerRadius),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("library_search_input")
+                        )
+                    }
                 }
             }
 
             // Subtle non-intrusive background scan bar
             if (isScanning) {
-                item(key = "scan_bar") {
+                item(key = "scan_bar", contentType = if (premiumConfig.isEnabled(PremiumFeatureId.PIPELINE_144FPS_LAYERS)) "scan_bar" else null) {
                     LinearProgressIndicator(
                         color = theme.primary,
                         trackColor = theme.sliderTrack,
@@ -689,86 +718,53 @@ fun LibraryScreen(
                 }
             }
 
-            // Clean category tabs (touch-responsive, animated borders in ANIMATED_UI & magma rock in LAVA_HOT!)
+            // U7: Segmented Sliding Glass Tab Selector (or classic FilterChip row when disabled)
             if (openFolder == null) {
-                item(key = "tabs") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(LibraryTab.entries) { tab ->
-                            val selected = activeTab == tab
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    activeTab = tab
-                                    clearSelection()
-                                },
-                                label = {
-                                    Text(
-                                        text = when (tab) {
-                                            LibraryTab.FOLDERS -> "Folders (${filteredFolders.size})"
-                                            LibraryTab.VIDEOS -> "Videos (${videoItems.size})"
-                                            LibraryTab.MUSIC -> "Music (${audioItems.size})"
-                                            LibraryTab.STREAMS -> "Streams"
-                                        },
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = when {
-                                        theme.lavaEnabled -> Color(0xFF471608)
-                                        theme.id == AppThemeId.NEON_GLOW -> Color(0xFF072329)
-                                        theme.id == AppThemeId.ANIMATED_UI -> Color(0xCC6D28D9)
-                                        else -> theme.primary
-                                    },
-                                    selectedLabelColor = when {
-                                        theme.lavaEnabled -> Color(0xFFFFEA66)
-                                        theme.id == AppThemeId.NEON_GLOW -> Color(0xFF00FFF5)
-                                        else -> MaterialTheme.colorScheme.onPrimary
-                                    },
-                                    containerColor = when {
-                                        theme.liquidEnabled -> Color.White.copy(alpha = 0.06f)
-                                        theme.lavaEnabled -> Color(0xE81A0906)
-                                        theme.id == AppThemeId.NEON_GLOW -> Color(0xD803050C)
-                                        else -> theme.card
-                                    },
-                                    labelColor = theme.textPrimary
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
+                item(key = "tabs", contentType = if (premiumConfig.isEnabled(PremiumFeatureId.PIPELINE_144FPS_LAYERS)) "tabs" else null) {
+                    if (premiumConfig.isEnabled(PremiumFeatureId.SLIDING_GLASS_TABS)) {
+                        SlidingGlassTabBar(
+                            labels = listOf(
+                                "Folders (${filteredFolders.size})",
+                                "Videos (${videoItems.size})",
+                                "Music (${audioItems.size})",
+                                "Streams"
+                            ),
+                            selectedIndex = activeTab.ordinal,
+                            onSelect = { idx ->
+                                activeTab = LibraryTab.entries[idx]
+                                clearSelection()
+                            }
+                        )
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(LibraryTab.entries) { tab ->
+                                val selected = activeTab == tab
+                                FilterChip(
                                     selected = selected,
-                                    borderColor = when {
-                                        theme.liquidEnabled -> Color.White.copy(alpha = 0.90f)
-                                        theme.lavaEnabled -> Color(0x99FF6D1A)
-                                        theme.id == AppThemeId.NEON_GLOW -> Color(0x8800FFF5)
-                                        else -> theme.borderColor
+                                    onClick = {
+                                        activeTab = tab
+                                        clearSelection()
                                     },
-                                    selectedBorderColor = when {
-                                        theme.lavaEnabled -> Color(0xFFFFEA66)
-                                        theme.id == AppThemeId.NEON_GLOW -> Color(0xFF00FFF5)
-                                        else -> Color.White.copy(alpha = 0.96f)
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .drawWithContent {
-                                        drawContent()
-                                        if (theme.id == AppThemeId.ANIMATED_UI) {
-                                            val p = animPhaseState.value + tab.ordinal * 0.7f
-                                            val sx = cos(p) * size.width * 0.5f + size.width * 0.5f
-                                            val r = 8.dp.toPx()
-                                            drawRoundRect(
-                                                brush = Brush.linearGradient(
-                                                    listOf(Color(0xFF00F6FF), Color(0xFFFF389C), Color(0xFFC266FF), Color(0xFF00F6FF)),
-                                                    start = Offset(sx, 0f),
-                                                    end = Offset(size.width - sx, size.height)
-                                                ),
-                                                topLeft = Offset(0f, 8.dp.toPx()),
-                                                size = androidx.compose.ui.geometry.Size(size.width, (size.height - 16.dp.toPx()).coerceAtLeast(16f)),
-                                                cornerRadius = CornerRadius(r, r),
-                                                style = Stroke(width = if (selected) 2.8f else 1.8f)
-                                            )
-                                        }
-                                    }
-                                    .testTag("tab_${tab.name.lowercase()}")
-                            )
+                                    label = {
+                                        Text(
+                                            text = when (tab) {
+                                                LibraryTab.FOLDERS -> "Folders (${filteredFolders.size})"
+                                                LibraryTab.VIDEOS -> "Videos (${videoItems.size})"
+                                                LibraryTab.MUSIC -> "Music (${audioItems.size})"
+                                                LibraryTab.STREAMS -> "Streams"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = theme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                        containerColor = theme.card,
+                                        labelColor = theme.textPrimary
+                                    ),
+                                    modifier = Modifier.testTag("tab_${tab.name.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }
@@ -843,13 +839,14 @@ fun LibraryScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(currentFolder.items, key = { _, it -> it.id }) { idx, item ->
+                    itemsIndexed(currentFolder.items, key = { _, it -> it.id }, contentType = { _, _ -> if (premiumConfig.isEnabled(PremiumFeatureId.PIPELINE_144FPS_LAYERS)) "media_row" else null }) { idx, item ->
                         MediaListCard(
                             item = item,
                             display = display,
                             compact = fileMode == LibraryViewMode.COMPACT_LIST,
                             selectionMode = selectionMode,
                             isSelected = item.id in selectedItemIds,
+                            resumePosMs = resumePositions[item.id] ?: 0L,
                             onClick = {
                                 if (selectionMode) toggleItemSelection(item)
                                 else onPlayMedia(currentFolder.items, idx)
@@ -895,7 +892,7 @@ fun LibraryScreen(
                                 }
                             }
                         } else {
-                            items(filteredFolders, key = { it.path }) { folder ->
+                            items(filteredFolders, key = { it.path }, contentType = { if (premiumConfig.isEnabled(PremiumFeatureId.PIPELINE_144FPS_LAYERS)) "folder_row" else null }) { folder ->
                                 FolderListCard(
                                     folder = folder,
                                     display = display,
@@ -1048,13 +1045,14 @@ fun LibraryScreen(
                                 }
                             }
                         } else {
-                            itemsIndexed(videoItems, key = { _, it -> it.id }) { idx, item ->
+                            itemsIndexed(videoItems, key = { _, it -> it.id }, contentType = { _, _ -> if (premiumConfig.isEnabled(PremiumFeatureId.PIPELINE_144FPS_LAYERS)) "media_row" else null }) { idx, item ->
                                 MediaListCard(
                                     item = item,
                                     display = display,
                                     compact = fileMode == LibraryViewMode.COMPACT_LIST,
                                     selectionMode = selectionMode,
                                     isSelected = item.id in selectedItemIds,
+                                    resumePosMs = resumePositions[item.id] ?: 0L,
                                     onClick = {
                                         if (selectionMode) toggleItemSelection(item)
                                         else onPlayMedia(videoItems, idx)
@@ -1100,13 +1098,14 @@ fun LibraryScreen(
                                 }
                             }
                         } else {
-                            itemsIndexed(audioItems, key = { _, it -> it.id }) { idx, item ->
+                            itemsIndexed(audioItems, key = { _, it -> it.id }, contentType = { _, _ -> if (premiumConfig.isEnabled(PremiumFeatureId.PIPELINE_144FPS_LAYERS)) "media_row" else null }) { idx, item ->
                                 MediaListCard(
                                     item = item,
                                     display = display,
                                     compact = fileMode == LibraryViewMode.COMPACT_LIST,
                                     selectionMode = selectionMode,
                                     isSelected = item.id in selectedItemIds,
+                                    resumePosMs = resumePositions[item.id] ?: 0L,
                                     onClick = {
                                         if (selectionMode) toggleItemSelection(item)
                                         else onPlayMedia(audioItems, idx)
@@ -1150,11 +1149,12 @@ fun LibraryScreen(
                                 }
                             }
                         }
-                        itemsIndexed(OpenSourceStreams.curated, key = { _, it -> it.id }) { idx, stream ->
+                        itemsIndexed(OpenSourceStreams.curated, key = { _, it -> it.id }, contentType = { _, _ -> if (premiumConfig.isEnabled(PremiumFeatureId.PIPELINE_144FPS_LAYERS)) "stream_row" else null }) { idx, stream ->
                             MediaListCard(
                                 item = stream,
                                 display = display,
                                 compact = fileMode == LibraryViewMode.COMPACT_LIST,
+                                resumePosMs = resumePositions[stream.id] ?: 0L,
                                 onClick = { onPlayMedia(OpenSourceStreams.curated, idx) }
                             )
                         }
@@ -1174,6 +1174,43 @@ fun LibraryScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+            )
+        }
+
+        // U11 + U1: Expanding Floating Action Menu (FAB Fan gated by Premium Admin toggle)
+        if (!selectionMode && premiumConfig.isEnabled(PremiumFeatureId.EXPANDING_FAB_FAN)) {
+            val fabActions = remember(openFolder, folders, premiumConfig) {
+                buildList {
+                    add(RadialActionItem("Add Folder", Icons.Rounded.CreateNewFolder) { folderPicker.launch(null) })
+                    add(RadialActionItem("Pick File", Icons.Rounded.FileOpen) { mediaFilePicker.launch(arrayOf("video/*", "audio/*")) })
+                    add(RadialActionItem("Stream URL", Icons.Rounded.Public) { showStreamDialog = true })
+                    if (premiumConfig.isEnabled(PremiumFeatureId.BIOMETRIC_STEALTH_VAULT)) {
+                        add(RadialActionItem("Vault", Icons.Rounded.Security) { onOpenVault() })
+                    }
+                    if (premiumConfig.isEnabled(PremiumFeatureId.TIMELINE_CALENDAR_WALL)) {
+                        add(RadialActionItem("Calendar", Icons.Rounded.CalendarMonth) { onOpenCalendarWall() })
+                    }
+                    if (premiumConfig.isEnabled(PremiumFeatureId.GRAVITY_FOLDER_PILE)) {
+                        add(RadialActionItem("Gravity", Icons.Rounded.SportsEsports) { onOpenGravityPile() })
+                    }
+                    if (premiumConfig.isEnabled(PremiumFeatureId.XRAY_HOVER_PREVIEW) && folders.isNotEmpty()) {
+                        add(RadialActionItem("X-Ray Peek", Icons.Rounded.Visibility) {
+                            xrayFolder = openFolder ?: folders.firstOrNull()
+                        })
+                    }
+                }
+            }
+            ExpandingFabFan(
+                expanded = showFabFan,
+                actions = fabActions,
+                onToggle = { showFabFan = !showFabFan },
+                pillStyleEnabled = premiumConfig.isEnabled(PremiumFeatureId.MORPHING_LIQUID_PILL_MENU),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        end = 16.dp,
+                        bottom = if (activeItem != null) 96.dp else 16.dp
+                    )
             )
         }
 
@@ -1242,6 +1279,7 @@ fun LibraryScreen(
         DeleteConfirmDialog(
             selectedCount = selFolders.size + selItems.size,
             folderCount = selFolders.size,
+            useHoldToDelete = premiumConfig.isEnabled(PremiumFeatureId.HOLD_TO_DELETE_BUTTON),
             onConfirm = {
                 showDeleteDialog = false
                 onDeleteSelection(selFolders, selItems)

@@ -6,14 +6,18 @@ enum class PremiumCategory(val title: String) {
     THEMES("Premium Live Themes"),
     INTERACTION("UI Physics & Effects"),
     PLAYBACK("Pro Playback & Audio"),
-    SECURITY_MENUS("Vault, Macros & Wall")
+    SECURITY_MENUS("Vault, Macros & Wall"),
+    NEXT_GEN_VISUALS("Next-Gen Shaders & 144fps"),
+    NEXT_GEN_CONTROLS("Next-Gen Player, Search & UI")
 }
 
 enum class PremiumFeatureId(
     val number: Int,
     val title: String,
     val subtitle: String,
-    val category: PremiumCategory
+    val category: PremiumCategory,
+    val codeBadge: String? = null,
+    val defaultOff: Boolean = false
 ) {
     // 3 Existing Premium Themes moved into Premium Features control
     THEME_LIQUID_GLASS(
@@ -137,6 +141,146 @@ enum class PremiumFeatureId(
         title = "Time-Line Calendar Wall",
         subtitle = "Browse videos & music grouped by Year & Month",
         category = PremiumCategory.SECURITY_MENUS
+    ),
+
+    // Next-Gen Visual Shaders & 144fps Pipeline (default OFF — manually enable in Admin Panel)
+    AGSL_LIQUID_REFRACTION(
+        number = 201,
+        title = "AGSL Liquid Glass Refraction",
+        subtitle = "True SDF rounded-lens refraction shader on Liquid Glass (API 33+)",
+        category = PremiumCategory.NEXT_GEN_VISUALS,
+        codeBadge = "V1",
+        defaultOff = true
+    ),
+    CHROMATIC_DISPERSION(
+        number = 202,
+        title = "Physical Chromatic Dispersion",
+        subtitle = "RGB prism color edge fringing across glass optics (API 33+)",
+        category = PremiumCategory.NEXT_GEN_VISUALS,
+        codeBadge = "V2",
+        defaultOff = true
+    ),
+    PIPELINE_144FPS_LAYERS(
+        number = 204,
+        title = "144fps Zero-Jank Pipeline",
+        subtitle = "Optimized LazyColumn contentType recycling & GPU layer tuning",
+        category = PremiumCategory.NEXT_GEN_VISUALS,
+        codeBadge = "V4",
+        defaultOff = true
+    ),
+    NATIVE_REFRESH_RATE_LOCK(
+        number = 205,
+        title = "Native Display Refresh-Rate Lock",
+        subtitle = "Requests highest 90/120/144Hz mode supported by your display",
+        category = PremiumCategory.NEXT_GEN_VISUALS,
+        codeBadge = "V5",
+        defaultOff = true
+    ),
+    LAVA_HEAT_DISTORTION(
+        number = 207,
+        title = "Lava Magma Heat Distortion",
+        subtitle = "Per-pixel rising thermal shimmer shader on Lava Hot theme (API 33+)",
+        category = PremiumCategory.NEXT_GEN_VISUALS,
+        codeBadge = "V7",
+        defaultOff = true
+    ),
+    ANIMATED_ICON_MORPHING(
+        number = 215,
+        title = "Animated Vector Icon Morphing",
+        subtitle = "Spring morph transitions on Play/Pause, Lock, Expand & FAB icons",
+        category = PremiumCategory.NEXT_GEN_VISUALS,
+        codeBadge = "V15",
+        defaultOff = true
+    ),
+
+    // Next-Gen Playback, Search & UI Controls (default OFF — manually enable in Admin Panel)
+    SEEKBAR_FRAME_PREVIEW(
+        number = 301,
+        title = "Seekbar Hover Frame Preview",
+        subtitle = "Floating LRU-cached video frame thumbnail while scrubbing",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "F1",
+        defaultOff = true
+    ),
+    SMART_RESUME_PROGRESS(
+        number = 311,
+        title = "Smart Resume & Progress Bar",
+        subtitle = "Auto-saves playback position & shows Resume bar on media cards",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "F11",
+        defaultOff = true
+    ),
+    HOLD_2X_TURBO_SPEED(
+        number = 313,
+        title = "Hold Right Side 2.0x Turbo",
+        subtitle = "Press & hold right 35% of player for instant 2.0x turbo speed",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "F13",
+        defaultOff = true
+    ),
+    UNIFIED_SEARCH_HISTORY(
+        number = 324,
+        title = "Unified Search + Recent History",
+        subtitle = "Floating search card with persistent clearable history chips",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "C4",
+        defaultOff = true
+    ),
+    MORPHING_LIQUID_PILL_MENU(
+        number = 331,
+        title = "Morphing Liquid Pill Menu",
+        subtitle = "Animated liquid glass pill actions inside the expanding FAB menu",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "U1",
+        defaultOff = true
+    ),
+    RADIAL_THUMB_ARC_MENU(
+        number = 334,
+        title = "Radial Thumb-Arc Quick Menu",
+        subtitle = "Curved one-handed fan menu in the video player overlay",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "U4",
+        defaultOff = true
+    ),
+    SLIDING_GLASS_TABS(
+        number = 337,
+        title = "Segmented Sliding Glass Tabs",
+        subtitle = "Fluid spring blob gliding across Folders / Videos / Music / Streams",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "U7",
+        defaultOff = true
+    ),
+    EXPANDING_FAB_FAN(
+        number = 341,
+        title = "Expanding Floating Action Fan",
+        subtitle = "Bottom-right floating + menu for folders, files, streams & tools",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "U11",
+        defaultOff = true
+    ),
+    HOLD_TO_DELETE_BUTTON(
+        number = 344,
+        title = "Hold-to-Delete Safety Button",
+        subtitle = "1-second circular progress ring button prevents accidental deletes",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "U14",
+        defaultOff = true
+    ),
+    THEME_TACTILE_CHIPS(
+        number = 345,
+        title = "Theme-Shaped Tactile Chips",
+        subtitle = "Lava, liquid crystal & neon shaped option chips in Settings",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "U15",
+        defaultOff = true
+    ),
+    INLINE_EXPANDABLE_DRAWERS(
+        number = 346,
+        title = "Inline Expandable Settings Drawers",
+        subtitle = "Collapsible spring drawers organizing Player Settings cleanly",
+        category = PremiumCategory.NEXT_GEN_CONTROLS,
+        codeBadge = "U16",
+        defaultOff = true
     );
 
     fun matchesTheme(themeId: AppThemeId): Boolean = when (this) {
@@ -156,6 +300,9 @@ enum class PremiumFeatureId(
             entries.firstOrNull { it.matchesTheme(themeId) }
 
         val defaultEnabledNames: Set<String>
+            get() = entries.filterNot { it.defaultOff }.map { it.name }.toSet()
+
+        val allNames: Set<String>
             get() = entries.map { it.name }.toSet()
     }
 }
