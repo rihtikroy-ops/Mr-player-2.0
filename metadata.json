@@ -1,0 +1,6 @@
+{
+  "name": "Mr Player 2.0",
+  "description": "4K HDR-styled media player by Sajan Rana with 10 live themes including transparent Liquid Glass, hidden dot-folder browsing, auto-rotate by video orientation, view mode customization, background playback, and floating PiP window.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

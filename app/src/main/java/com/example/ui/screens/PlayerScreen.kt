@@ -1,0 +1,969 @@
+package com.example.ui.screens
+
+import android.app.Activity
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.media.AudioManager
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Hd
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.example.model.AspectRatioMode
+import com.example.model.GestureMacroSlot
+import com.example.model.MacroAction
+import com.example.model.MediaKind
+import com.example.model.PlaybackUiState
+import com.example.model.PlayerSettings
+import com.example.model.PremiumConfig
+import com.example.model.PremiumFeatureId
+import com.example.player.SharedPlayerBridge
+import com.example.ui.components.PrismMediaProgressBar
+import com.example.ui.components.PrismText
+import com.example.ui.components.formatDuration
+import com.example.ui.theme.LocalPrismTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.sin
+
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(
+    playbackState: PlaybackUiState,
+    settings: PlayerSettings,
+    isInPipMode: Boolean,
+    ambientPulse: Float,
+    onBack: () -> Unit,
+    onEnterPip: () -> Unit,
+    onUpdateSettings: ((PlayerSettings) -> PlayerSettings) -> Unit,
+    premiumConfig: PremiumConfig = PremiumConfig(),
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val theme = LocalPrismTheme.current
+    val player by SharedPlayerBridge.playerFlow.collectAsState()
+
+    val audioManager = remember {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var isLocked by remember { mutableStateOf(false) }
+    var viewWidth by remember { mutableFloatStateOf(1f) }
+    var viewHeight by remember { mutableFloatStateOf(1f) }
+
+    // Horizontal swipe watermark seek state
+    var showSeekWatermark by remember { mutableStateOf(false) }
+    var seekStartMs by remember { mutableLongStateOf(0L) }
+    var seekTargetMs by remember { mutableLongStateOf(0L) }
+
+    // Vertical gesture state
+    var showBrightnessHud by remember { mutableStateOf(false) }
+    var showVolumeHud by remember { mutableStateOf(false) }
+    var brightnessLevel by remember {
+        mutableFloatStateOf(
+            activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: 0.65f
+        )
+    }
+    var volumeLevel by remember {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max)
+    }
+
+    // Dialog toggles
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var showEqDialog by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var showTracksDialog by remember { mutableStateOf(false) }
+    var showOverloadDialog by remember { mutableStateOf(false) }
+    var clarityBoostOn by remember { mutableStateOf(false) }
+    var overloadPercent by remember {
+        mutableFloatStateOf(
+            ((volumeLevel * 100f) + (settings.loudnessBoostMb / 10f)).coerceIn(0f, premiumConfig.maxVolumeBoostPercent.toFloat())
+        )
+    }
+    var isLandscape by remember { mutableStateOf(false) }
+    var manualOrientationOverride by remember(playbackState.currentItem?.id) {
+        mutableStateOf<Boolean?>(null)
+    }
+
+    // Double-tap visual feedback
+    var doubleTapHint by remember { mutableStateOf<String?>(null) }
+
+    val runMacro: (MacroAction) -> Unit = { action ->
+        val deltaSec = settings.doubleTapSeekSeconds
+        when (action) {
+            MacroAction.SKIP_BACK -> { SharedPlayerBridge.seekBy(-deltaSec * 1000L); doubleTapHint = "-${deltaSec}s" }
+            MacroAction.SKIP_FORWARD -> { SharedPlayerBridge.seekBy(deltaSec * 1000L); doubleTapHint = "+${deltaSec}s" }
+            MacroAction.PLAY_PAUSE -> { SharedPlayerBridge.togglePlayPause(); doubleTapHint = if (playbackState.isPlaying) "Paused" else "Playing" }
+            MacroAction.MUTE_TOGGLE -> { SharedPlayerBridge.toggleMute(); doubleTapHint = if (playbackState.isMuted) "Unmuted" else "Muted" }
+            MacroAction.LOCK_SCREEN -> { isLocked = true; controlsVisible = true; doubleTapHint = "Locked" }
+            MacroAction.NEXT_TRACK -> { SharedPlayerBridge.skipNext(); doubleTapHint = "Next" }
+            MacroAction.PREV_TRACK -> { SharedPlayerBridge.skipPrevious(); doubleTapHint = "Previous" }
+            MacroAction.CYCLE_ASPECT -> {
+                val entries = AspectRatioMode.entries
+                val next = entries[(entries.indexOf(playbackState.aspectRatio) + 1) % entries.size]
+                SharedPlayerBridge.setAspectRatio(next)
+                doubleTapHint = next.label
+            }
+            MacroAction.CYCLE_REPEAT -> { SharedPlayerBridge.cycleRepeatMode(); doubleTapHint = "Repeat" }
+            MacroAction.BOOST_CLARITY -> { clarityBoostOn = !clarityBoostOn; doubleTapHint = if (clarityBoostOn) "Clarity ON" else "Clarity OFF" }
+            MacroAction.BOOST_300_TOGGLE -> {
+                val boosting = settings.loudnessBoostMb > 0
+                val mb = if (boosting) 0 else 1000
+                onUpdateSettings { it.copy(loudnessBoostMb = mb) }
+                overloadPercent = if (boosting) (volumeLevel * 100f) else 200f
+                doubleTapHint = if (boosting) "Boost OFF" else "200% Boost!"
+            }
+        }
+    }
+
+    val isAudioOnly = playbackState.currentItem?.kind == MediaKind.AUDIO
+
+    // Restore normal system orientation when leaving the player screen
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    // Automatically rotate screen strictly based on video orientation (works even when system Auto-Rotate is OFF!)
+    LaunchedEffect(
+        playbackState.currentItem?.id,
+        playbackState.videoWidth,
+        playbackState.videoHeight,
+        isAudioOnly,
+        settings.autoRotateByVideo,
+        isInPipMode,
+        manualOrientationOverride
+    ) {
+        if (isInPipMode || activity == null) return@LaunchedEffect
+        val override = manualOrientationOverride
+        when {
+            override != null -> {
+                isLandscape = override
+                activity.requestedOrientation = if (override) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
+            isAudioOnly -> {
+                isLandscape = false
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+            settings.autoRotateByVideo && playbackState.videoWidth > 0 && playbackState.videoHeight > 0 -> {
+                val shouldLandscape = playbackState.videoWidth > playbackState.videoHeight
+                isLandscape = shouldLandscape
+                activity.requestedOrientation = if (shouldLandscape) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
+        }
+    }
+
+    BackHandler {
+        if (isLocked) {
+            controlsVisible = true
+        } else {
+            onBack()
+        }
+    }
+
+    LaunchedEffect(controlsVisible, playbackState.isPlaying, isLocked) {
+        if (controlsVisible && playbackState.isPlaying && !isLocked && !showSeekWatermark) {
+            delay(4200L)
+            controlsVisible = false
+        }
+    }
+
+    LaunchedEffect(doubleTapHint) {
+        if (doubleTapHint != null) {
+            delay(650L)
+            doubleTapHint = null
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onSizeChanged {
+                viewWidth = it.width.toFloat().coerceAtLeast(1f)
+                viewHeight = it.height.toFloat().coerceAtLeast(1f)
+            }
+            .pointerInput(isLocked, settings.swipeGesturesEnabled, settings.doubleTapSeekSeconds, playbackState.durationMs, premiumConfig) {
+                val macrosEnabled = premiumConfig.isEnabled(PremiumFeatureId.GESTURE_MACRO_STUDIO)
+                detectTapGestures(
+                    onTap = { controlsVisible = !controlsVisible },
+                    onLongPress = {
+                        if (isLocked || !macrosEnabled) return@detectTapGestures
+                        runMacro(premiumConfig.macroFor(GestureMacroSlot.LONG_PRESS_PLAYER))
+                    },
+                    onDoubleTap = { offset ->
+                        if (isLocked) return@detectTapGestures
+                        if (offset.x < viewWidth * 0.35f) {
+                            if (macrosEnabled) runMacro(premiumConfig.macroFor(GestureMacroSlot.DOUBLE_TAP_LEFT))
+                            else {
+                                val deltaSec = settings.doubleTapSeekSeconds
+                                SharedPlayerBridge.seekBy(-deltaSec * 1000L)
+                                doubleTapHint = "-${deltaSec}s"
+                            }
+                        } else if (offset.x > viewWidth * 0.65f) {
+                            if (macrosEnabled) runMacro(premiumConfig.macroFor(GestureMacroSlot.DOUBLE_TAP_RIGHT))
+                            else {
+                                val deltaSec = settings.doubleTapSeekSeconds
+                                SharedPlayerBridge.seekBy(deltaSec * 1000L)
+                                doubleTapHint = "+${deltaSec}s"
+                            }
+                        } else {
+                            SharedPlayerBridge.togglePlayPause()
+                        }
+                    }
+                )
+            }
+            .pointerInput(isLocked, settings.swipeGesturesEnabled, playbackState.durationMs) {
+                if (!settings.swipeGesturesEnabled || isLocked) return@pointerInput
+                var gestureMode = 0 // 0=unknown, 1=horizontal seek, 2=brightness, 3=volume
+                var dragAccumX = 0f
+                var dragAccumY = 0f
+                var startBright = brightnessLevel
+                var startVol = volumeLevel
+                detectDragGestures(
+                    onDragStart = {
+                        gestureMode = 0
+                        dragAccumX = 0f
+                        dragAccumY = 0f
+                        seekStartMs = playbackState.positionMs
+                        seekTargetMs = playbackState.positionMs
+                        startBright = brightnessLevel
+                        startVol = volumeLevel
+                    },
+                    onDragEnd = {
+                        if (gestureMode == 1) {
+                            SharedPlayerBridge.seekTo(seekTargetMs)
+                        }
+                        showSeekWatermark = false
+                        showBrightnessHud = false
+                        showVolumeHud = false
+                        gestureMode = 0
+                    },
+                    onDragCancel = {
+                        showSeekWatermark = false
+                        showBrightnessHud = false
+                        showVolumeHud = false
+                        gestureMode = 0
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        dragAccumX += dragAmount.x
+                        dragAccumY += dragAmount.y
+                        if (gestureMode == 0 && (abs(dragAccumX) > 14f || abs(dragAccumY) > 14f)) {
+                            gestureMode = when {
+                                abs(dragAccumX) > abs(dragAccumY) -> 1
+                                change.position.x < viewWidth * 0.5f -> 2
+                                else -> 3
+                            }
+                        }
+                        when (gestureMode) {
+                            1 -> {
+                                // Smooth touch-slide seek across the video with watermark readout
+                                val dur = playbackState.durationMs
+                                if (dur > 0L) {
+                                    val sensitivityMs = (dur.coerceAtMost(600_000L) * 0.45f).coerceAtLeast(60_000f)
+                                    val deltaMs = ((dragAccumX / viewWidth) * sensitivityMs).toLong()
+                                    seekTargetMs = (seekStartMs + deltaMs).coerceIn(0L, dur)
+                                    showSeekWatermark = settings.seekWatermarkEnabled
+                                    controlsVisible = true
+                                }
+                            }
+                            2 -> {
+                                val nextB = (startBright - (dragAccumY / (viewHeight * 0.65f))).coerceIn(0.05f, 1f)
+                                brightnessLevel = nextB
+                                activity?.window?.let { win ->
+                                    val lp = win.attributes
+                                    lp.screenBrightness = nextB
+                                    win.attributes = lp
+                                }
+                                showBrightnessHud = true
+                            }
+                            3 -> {
+                                val nextV = (startVol - (dragAccumY / (viewHeight * 0.65f))).coerceIn(0f, 1f)
+                                volumeLevel = nextV
+                                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                audioManager.setStreamVolume(
+                                    AudioManager.STREAM_MUSIC,
+                                    (nextV * max).toInt().coerceIn(0, max),
+                                    0
+                                )
+                                showVolumeHud = true
+                            }
+                        }
+                    }
+                )
+            }
+    ) {
+        // Real Hardware-Accelerated Media3 Video Surface
+        if (player != null && !isAudioOnly) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                },
+                update = { view ->
+                    view.player = player
+                    view.resizeMode = when (playbackState.aspectRatio) {
+                        AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        AspectRatioMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        AspectRatioMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        AspectRatioMode.RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
+                        AspectRatioMode.RATIO_4_3 -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            // Subtle HDR Vivid / #39 Boost Clarity edge glow sheen when enabled
+            if ((settings.hdrBoostEnabled || clarityBoostOn) && !isInPipMode) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (clarityBoostOn) 0.055f else 0f),
+                                    theme.primary.copy(alpha = if (clarityBoostOn) 0.11f else 0.05f)
+                                ),
+                                radius = 1400f
+                            )
+                        )
+                )
+            }
+        } else {
+            // Audio-only Ambient Visualizer Stage
+            AudioVisualizerStage(
+                title = playbackState.currentItem?.title ?: "Audio Player",
+                subtitle = playbackState.currentItem?.folderName ?: "",
+                isPlaying = playbackState.isPlaying,
+                pulse = ambientPulse,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Buffering or Error Indicator
+        if (playbackState.isBuffering && !isInPipMode) {
+            CircularProgressIndicator(
+                color = theme.primary,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        playbackState.errorMessage?.let { err ->
+            if (!isInPipMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xDD1A080C))
+                        .border(1.dp, Color(0xFFFF5252), RoundedCornerShape(16.dp))
+                        .padding(16.dp)
+                ) {
+                    Text(err, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        // WATERMARK SEEK OVERLAY (User Requirement: watermark showing exact move delta & timestamps)
+        if (!isInPipMode) {
+            SeekWatermarkOverlay(
+                visible = showSeekWatermark,
+                startMs = seekStartMs,
+                targetMs = seekTargetMs,
+                durationMs = playbackState.durationMs,
+                modifier = Modifier.align(Alignment.Center)
+            )
+
+            // Double tap badge
+            AnimatedVisibility(
+                visible = doubleTapHint != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xBB070B14))
+                        .border(1.5.dp, theme.primary, CircleShape)
+                        .padding(horizontal = 24.dp, vertical = 14.dp)
+                ) {
+                    Text(doubleTapHint ?: "", style = MaterialTheme.typography.titleLarge, color = theme.primary)
+                }
+            }
+
+            // Left / Right vertical gesture HUD gauges
+            VerticalHudGauge(
+                visible = showBrightnessHud,
+                isBrightness = true,
+                level = brightnessLevel,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 24.dp)
+            )
+            VerticalHudGauge(
+                visible = showVolumeHud,
+                isBrightness = false,
+                level = volumeLevel,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 24.dp)
+            )
+        }
+
+        // Hide all chrome when in Floating Picture-in-Picture window!
+        if (!isInPipMode) {
+            // Lock-screen floating unlock pill
+            if (isLocked && controlsVisible) {
+                Surface(
+                    onClick = { isLocked = false },
+                    shape = CircleShape,
+                    color = Color(0xBB070B14),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, theme.primary),
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 20.dp)
+                        .testTag("player_unlock_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.LockOpen, contentDescription = "Unlock", tint = theme.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Unlock", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Full Player Controls Overlay
+            AnimatedVisibility(
+                visible = controlsVisible && !isLocked,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xCC060912),
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color(0xE0060912)
+                                )
+                            )
+                        )
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                ) {
+                    // TOP BAR
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("player_back_btn")) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            PrismText(
+                                text = playbackState.currentItem?.title ?: "Mr Player 2.0",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                isHeroTitle = true
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = playbackState.currentItem?.folderName ?: "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.72f)
+                                )
+                                if (settings.hdrBoostEnabled) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = theme.primary.copy(alpha = 0.25f)
+                                    ) {
+                                        Text("HDR", style = MaterialTheme.typography.labelSmall, color = theme.primary, modifier = Modifier.padding(horizontal = 4.dp))
+                                    }
+                                }
+                                if (settings.backgroundPlayEnabled) {
+                                    Icon(Icons.Rounded.Headphones, contentDescription = "Background Play On", tint = theme.accent, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+
+                        // Floating PiP Button
+                        IconButton(onClick = onEnterPip, modifier = Modifier.testTag("player_pip_btn")) {
+                            Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "Floating PiP window", tint = theme.primary)
+                        }
+
+                        IconButton(onClick = { showTracksDialog = true }, modifier = Modifier.testTag("player_tracks_btn")) {
+                            Icon(Icons.Rounded.Subtitles, contentDescription = "Subtitles and Audio", tint = Color.White)
+                        }
+
+                        IconButton(
+                            onClick = {
+                                val next = !isLandscape
+                                manualOrientationOverride = next
+                                isLandscape = next
+                                activity?.requestedOrientation = if (next) {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                } else {
+                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                }
+                            },
+                            modifier = Modifier.testTag("player_rotate_btn")
+                        ) {
+                            Icon(Icons.Rounded.ScreenRotation, contentDescription = "Rotate screen", tint = Color.White)
+                        }
+                    }
+
+                    // BOTTOM CONTROLS
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Futuristic Quick Tool Strip
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item {
+                                PlayerChipButton(
+                                    label = "${String.format(java.util.Locale.US, "%.2f", playbackState.playbackSpeed)}x",
+                                    icon = Icons.Rounded.Speed,
+                                    active = abs(playbackState.playbackSpeed - 1.0f) > 0.05f,
+                                    onClick = { showSpeedDialog = true }
+                                )
+                            }
+                            item {
+                                PlayerChipButton(
+                                    label = playbackState.aspectRatio.label,
+                                    icon = Icons.Rounded.AspectRatio,
+                                    active = playbackState.aspectRatio != AspectRatioMode.FIT,
+                                    onClick = {
+                                        val entries = AspectRatioMode.entries
+                                        val next = entries[(entries.indexOf(playbackState.aspectRatio) + 1) % entries.size]
+                                        SharedPlayerBridge.setAspectRatio(next)
+                                    }
+                                )
+                            }
+                            item {
+                                PlayerChipButton(
+                                    label = "EQ",
+                                    icon = Icons.Rounded.GraphicEq,
+                                    active = settings.bassBoostStrength > 0,
+                                    onClick = { showEqDialog = true }
+                                )
+                            }
+                            item {
+                                val abLabel = when {
+                                    playbackState.abLoopA != null && playbackState.abLoopB != null -> "A-B ON"
+                                    playbackState.abLoopA != null -> "Set B"
+                                    else -> "A-B"
+                                }
+                                PlayerChipButton(
+                                    label = abLabel,
+                                    icon = Icons.Rounded.Repeat,
+                                    active = playbackState.abLoopA != null,
+                                    onClick = { SharedPlayerBridge.setAbLoopPoint() }
+                                )
+                            }
+                            item {
+                                val timerLabel = if (playbackState.sleepTimerMinutes != null) {
+                                    formatDuration(playbackState.sleepTimerRemainingSec * 1000L)
+                                } else "Timer"
+                                PlayerChipButton(
+                                    label = timerLabel,
+                                    icon = Icons.Rounded.Timer,
+                                    active = playbackState.sleepTimerMinutes != null,
+                                    onClick = { showSleepDialog = true }
+                                )
+                            }
+                            item {
+                                PlayerChipButton(
+                                    label = if (settings.hdrBoostEnabled) "HDR ON" else "HDR",
+                                    icon = Icons.Rounded.Hd,
+                                    active = settings.hdrBoostEnabled,
+                                    onClick = { onUpdateSettings { it.copy(hdrBoostEnabled = !it.hdrBoostEnabled) } }
+                                )
+                            }
+                            if (premiumConfig.isEnabled(PremiumFeatureId.BOOST_CLARITY_HDR)) {
+                                item {
+                                    PlayerChipButton(
+                                        label = if (clarityBoostOn) "Clarity ON" else "Clarity",
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        active = clarityBoostOn,
+                                        onClick = {
+                                            clarityBoostOn = !clarityBoostOn
+                                            doubleTapHint = if (clarityBoostOn) "Clarity HDR Boost ON" else "Clarity OFF"
+                                        }
+                                    )
+                                }
+                            }
+                            if (premiumConfig.isEnabled(PremiumFeatureId.VOLUME_OVERLOAD_300)) {
+                                item {
+                                    val boostLabel = if (settings.loudnessBoostMb > 0) {
+                                        "${(100 + settings.loudnessBoostMb / 10).coerceAtMost(premiumConfig.maxVolumeBoostPercent)}%"
+                                    } else "Vol+"
+                                    PlayerChipButton(
+                                        label = boostLabel,
+                                        icon = Icons.Rounded.VolumeUp,
+                                        active = settings.loudnessBoostMb > 0,
+                                        onClick = {
+                                            overloadPercent = ((volumeLevel * 100f) + (settings.loudnessBoostMb / 10f))
+                                                .coerceIn(0f, premiumConfig.maxVolumeBoostPercent.toFloat())
+                                            showOverloadDialog = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Progress bar with small DOT indicator:
+                        // LEFT = Remaining video time (-04:12)
+                        // RIGHT = Actual total video length (12:45)
+                        PrismMediaProgressBar(
+                            positionMs = playbackState.positionMs,
+                            durationMs = playbackState.durationMs,
+                            bufferedMs = playbackState.bufferedMs,
+                            onSeek = { SharedPlayerBridge.seekTo(it) },
+                            onSeekPreview = { previewMs ->
+                                if (!showSeekWatermark) seekStartMs = playbackState.positionMs
+                                seekTargetMs = previewMs
+                                if (settings.seekWatermarkEnabled) showSeekWatermark = true
+                            },
+                            onSeekEnd = { showSeekWatermark = false },
+                            showTimes = true,
+                            modifier = Modifier.testTag("player_progress_bar")
+                        )
+
+                        // Transport Buttons Row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { isLocked = true; controlsVisible = true },
+                                modifier = Modifier.testTag("player_lock_btn")
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = "Lock controls", tint = Color.White)
+                            }
+
+                            IconButton(onClick = { SharedPlayerBridge.skipPrevious() }) {
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(34.dp))
+                            }
+
+                            Surface(
+                                onClick = { SharedPlayerBridge.togglePlayPause() },
+                                shape = CircleShape,
+                                color = theme.primary,
+                                shadowElevation = 10.dp,
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .testTag("player_play_pause_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                }
+                            }
+
+                            IconButton(onClick = { SharedPlayerBridge.skipNext() }) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(34.dp))
+                            }
+
+                            IconButton(onClick = { SharedPlayerBridge.cycleRepeatMode() }) {
+                                Icon(
+                                    imageVector = if (playbackState.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                    contentDescription = "Repeat mode",
+                                    tint = if (playbackState.repeatMode == Player.REPEAT_MODE_OFF) Color.White else theme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showOverloadDialog) {
+        val maxBoost = premiumConfig.maxVolumeBoostPercent.toFloat().coerceIn(100f, 300f)
+        val isOverload = overloadPercent > 100f
+        val barColor = if (isOverload) Color(0xFFFF3D3D) else Color(0xFF00D4FF)
+        AlertDialog(
+            onDismissRequest = { showOverloadDialog = false },
+            containerColor = theme.menuBg,
+            icon = { Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = barColor) },
+            title = {
+                PrismText(
+                    if (isOverload) "Overload Boost ${overloadPercent.toInt()}%" else "Volume ${overloadPercent.toInt()}%",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (isOverload) "Warning: High loudness boost active via Android LoudnessEnhancer."
+                        else "Slide past 100% to unlock molten-red audio overload boost up to ${maxBoost.toInt()}%.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isOverload) Color(0xFFFF8A80) else theme.textSecondary
+                    )
+                    Slider(
+                        value = overloadPercent.coerceIn(0f, maxBoost),
+                        onValueChange = { nextPct ->
+                            overloadPercent = nextPct
+                            val sysFrac = (nextPct / 100f).coerceIn(0f, 1f)
+                            volumeLevel = sysFrac
+                            val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                            audioManager.setStreamVolume(
+                                AudioManager.STREAM_MUSIC,
+                                (sysFrac * maxSys).toInt().coerceIn(0, maxSys),
+                                0
+                            )
+                            val extraMb = ((nextPct - 100f).coerceAtLeast(0f) * 10f).toInt().coerceIn(0, 2000)
+                            onUpdateSettings { it.copy(loudnessBoostMb = extraMb) }
+                        },
+                        valueRange = 0f..maxBoost,
+                        colors = SliderDefaults.colors(thumbColor = barColor, activeTrackColor = barColor)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOverloadDialog = false }) { Text("Done", color = theme.primary) }
+            }
+        )
+    }
+
+    if (showSpeedDialog) {
+        SpeedDialog(
+            currentSpeed = playbackState.playbackSpeed,
+            onSelect = { SharedPlayerBridge.setSpeed(it) },
+            onDismiss = { showSpeedDialog = false }
+        )
+    }
+    if (showEqDialog) {
+        EqualizerDialog(
+            settings = settings,
+            onUpdate = onUpdateSettings,
+            onDismiss = { showEqDialog = false }
+        )
+    }
+    if (showSleepDialog) {
+        SleepTimerDialog(
+            activeMinutes = playbackState.sleepTimerMinutes,
+            remainingSec = playbackState.sleepTimerRemainingSec,
+            onSelect = { SharedPlayerBridge.setSleepTimer(it) },
+            onDismiss = { showSleepDialog = false }
+        )
+    }
+    if (showTracksDialog) {
+        TrackSelectorDialog(
+            audioTracks = playbackState.audioTracks,
+            textTracks = playbackState.textTracks,
+            onSelectTrack = { SharedPlayerBridge.selectTrack(it) },
+            onDisableSubtitles = { SharedPlayerBridge.disableSubtitles() },
+            onDismiss = { showTracksDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun PlayerChipButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val theme = LocalPrismTheme.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (active) theme.primary.copy(alpha = 0.28f) else Color(0x660B101D),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (active) theme.primary else Color.White.copy(alpha = 0.22f)),
+        modifier = Modifier.height(48.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = if (active) theme.primary else Color.White, modifier = Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) theme.primary else Color.White)
+        }
+    }
+}
+
+@Composable
+private fun AudioVisualizerStage(
+    title: String,
+    subtitle: String,
+    isPlaying: Boolean,
+    pulse: Float,
+    modifier: Modifier = Modifier
+) {
+    val theme = LocalPrismTheme.current
+    Column(
+        modifier = modifier
+            .background(theme.backgroundBrush())
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(156.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        listOf(theme.primary.copy(alpha = 0.5f + pulse * 0.35f), theme.secondary.copy(alpha = 0.16f))
+                    )
+                )
+                .border(2.dp, theme.primary.copy(alpha = 0.7f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(64.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        PrismText(title, style = MaterialTheme.typography.headlineSmall, isHeroTitle = true)
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = theme.textSecondary)
+        Spacer(Modifier.height(26.dp))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+        ) {
+            val bars = 24
+            val gap = size.width / bars
+            for (i in 0 until bars) {
+                val wave = if (isPlaying) {
+                    (sin(i * 0.7f + pulse * 10f) * 0.4f + 0.55f).coerceIn(0.15f, 1f) * (0.5f + pulse * 0.5f)
+                } else 0.15f
+                val bh = size.height * wave
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(theme.accent, theme.primary)),
+                    topLeft = Offset(i * gap + 4f, (size.height - bh) / 2f),
+                    size = Size((gap - 8f).coerceAtLeast(4f), bh),
+                    cornerRadius = CornerRadius(6f, 6f)
+                )
+            }
+        }
+    }
+}
