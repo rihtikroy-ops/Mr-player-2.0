@@ -280,9 +280,9 @@ fun EqualizerDialog(
                         Text("+${settings.loudnessBoostMb / 100} dB", color = theme.accent, style = MaterialTheme.typography.labelMedium)
                     }
                     Slider(
-                        value = settings.loudnessBoostMb.toFloat(),
+                        value = settings.loudnessBoostMb.toFloat().coerceIn(0f, 2000f),
                         onValueChange = { v -> onUpdate { it.copy(loudnessBoostMb = v.toInt()) } },
-                        valueRange = 0f..1500f,
+                        valueRange = 0f..2000f,
                         colors = SliderDefaults.colors(thumbColor = theme.accent, activeTrackColor = theme.accent)
                     )
                 }

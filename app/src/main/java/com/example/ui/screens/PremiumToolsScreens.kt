@@ -519,6 +519,7 @@ fun GravityFolderPileScreen(
             // Read frameTick so offsets redraw at 60fps
             val _tick = frameTick
             tiles.forEachIndexed { idx, tile ->
+                var wasDragged by remember(tile.folder.path) { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(tile.x.roundToInt() + (_tick - _tick), tile.y.roundToInt()) }
@@ -526,13 +527,19 @@ fun GravityFolderPileScreen(
                         .clip(RoundedCornerShape(18.dp))
                         .background(theme.card.copy(alpha = 0.88f))
                         .border(1.4.dp, theme.borderColor, RoundedCornerShape(18.dp))
-                        .pointerInput(idx) {
+                        .pointerInput(tile.folder.path, maxW, maxH) {
                             detectDragGestures(
-                                onDragStart = { tile.dragged = true },
+                                onDragStart = {
+                                    tile.dragged = true
+                                    wasDragged = false
+                                },
                                 onDragEnd = { tile.dragged = false },
                                 onDragCancel = { tile.dragged = false },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
+                                    if (kotlin.math.abs(dragAmount.x) > 2f || kotlin.math.abs(dragAmount.y) > 2f) {
+                                        wasDragged = true
+                                    }
                                     tile.x = (tile.x + dragAmount.x).coerceIn(0f, (maxW - tileW).coerceAtLeast(0f))
                                     tile.y = (tile.y + dragAmount.y).coerceIn(0f, (maxH - tileH).coerceAtLeast(0f))
                                     tile.vx = dragAmount.x * 0.85f
@@ -540,7 +547,10 @@ fun GravityFolderPileScreen(
                                 }
                             )
                         }
-                        .clickable { onOpenFolder(tile.folder) }
+                        .clickable {
+                            if (!wasDragged) onOpenFolder(tile.folder)
+                            wasDragged = false
+                        }
                         .padding(8.dp)
                 ) {
                     Column(

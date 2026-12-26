@@ -70,6 +70,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +110,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.TextButton
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @OptIn(UnstableApi::class)
@@ -258,8 +260,9 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, playbackState.isPlaying, isLocked) {
-        if (controlsVisible && playbackState.isPlaying && !isLocked && !showSeekWatermark) {
+    val anyDialogOpen = showSpeedDialog || showEqDialog || showSleepDialog || showTracksDialog || showOverloadDialog
+    LaunchedEffect(controlsVisible, playbackState.isPlaying, isLocked, showSeekWatermark, anyDialogOpen) {
+        if (controlsVisible && playbackState.isPlaying && !isLocked && !showSeekWatermark && !anyDialogOpen) {
             delay(4200L)
             controlsVisible = false
         }
@@ -272,6 +275,12 @@ fun PlayerScreen(
         }
     }
 
+    val currentSettings by rememberUpdatedState(settings)
+    val currentPremiumConfig by rememberUpdatedState(premiumConfig)
+    val currentRunMacro by rememberUpdatedState(runMacro)
+    val currentIsLocked by rememberUpdatedState(isLocked)
+    val currentBrightness by rememberUpdatedState(brightnessLevel)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -280,27 +289,28 @@ fun PlayerScreen(
                 viewWidth = it.width.toFloat().coerceAtLeast(1f)
                 viewHeight = it.height.toFloat().coerceAtLeast(1f)
             }
-            .pointerInput(isLocked, settings.swipeGesturesEnabled, settings.doubleTapSeekSeconds, playbackState.durationMs, premiumConfig) {
-                val macrosEnabled = premiumConfig.isEnabled(PremiumFeatureId.GESTURE_MACRO_STUDIO)
+            .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { controlsVisible = !controlsVisible },
                     onLongPress = {
-                        if (isLocked || !macrosEnabled) return@detectTapGestures
-                        runMacro(premiumConfig.macroFor(GestureMacroSlot.LONG_PRESS_PLAYER))
+                        val macrosEnabled = currentPremiumConfig.isEnabled(PremiumFeatureId.GESTURE_MACRO_STUDIO)
+                        if (currentIsLocked || !macrosEnabled) return@detectTapGestures
+                        currentRunMacro(currentPremiumConfig.macroFor(GestureMacroSlot.LONG_PRESS_PLAYER))
                     },
                     onDoubleTap = { offset ->
-                        if (isLocked) return@detectTapGestures
+                        if (currentIsLocked) return@detectTapGestures
+                        val macrosEnabled = currentPremiumConfig.isEnabled(PremiumFeatureId.GESTURE_MACRO_STUDIO)
                         if (offset.x < viewWidth * 0.35f) {
-                            if (macrosEnabled) runMacro(premiumConfig.macroFor(GestureMacroSlot.DOUBLE_TAP_LEFT))
+                            if (macrosEnabled) currentRunMacro(currentPremiumConfig.macroFor(GestureMacroSlot.DOUBLE_TAP_LEFT))
                             else {
-                                val deltaSec = settings.doubleTapSeekSeconds
+                                val deltaSec = currentSettings.doubleTapSeekSeconds
                                 SharedPlayerBridge.seekBy(-deltaSec * 1000L)
                                 doubleTapHint = "-${deltaSec}s"
                             }
                         } else if (offset.x > viewWidth * 0.65f) {
-                            if (macrosEnabled) runMacro(premiumConfig.macroFor(GestureMacroSlot.DOUBLE_TAP_RIGHT))
+                            if (macrosEnabled) currentRunMacro(currentPremiumConfig.macroFor(GestureMacroSlot.DOUBLE_TAP_RIGHT))
                             else {
-                                val deltaSec = settings.doubleTapSeekSeconds
+                                val deltaSec = currentSettings.doubleTapSeekSeconds
                                 SharedPlayerBridge.seekBy(deltaSec * 1000L)
                                 doubleTapHint = "+${deltaSec}s"
                             }
@@ -310,39 +320,51 @@ fun PlayerScreen(
                     }
                 )
             }
-            .pointerInput(isLocked, settings.swipeGesturesEnabled, playbackState.durationMs) {
-                if (!settings.swipeGesturesEnabled || isLocked) return@pointerInput
+            .pointerInput(Unit) {
                 var gestureMode = 0 // 0=unknown, 1=horizontal seek, 2=brightness, 3=volume
                 var dragAccumX = 0f
                 var dragAccumY = 0f
-                var startBright = brightnessLevel
-                var startVol = volumeLevel
+                var startBright = 0.65f
+                var startVol = 0.5f
+                var dragActive = false
                 detectDragGestures(
                     onDragStart = {
+                        if (!currentSettings.swipeGesturesEnabled || currentIsLocked) {
+                            dragActive = false
+                            return@detectDragGestures
+                        }
+                        dragActive = true
                         gestureMode = 0
                         dragAccumX = 0f
                         dragAccumY = 0f
-                        seekStartMs = playbackState.positionMs
-                        seekTargetMs = playbackState.positionMs
-                        startBright = brightnessLevel
-                        startVol = volumeLevel
+                        // Read LIVE playback position (never stale closure snapshot!) so sliding forward ALWAYS moves forward!
+                        val livePos = SharedPlayerBridge.state.value.positionMs.coerceAtLeast(0L)
+                        seekStartMs = livePos
+                        seekTargetMs = livePos
+                        startBright = currentBrightness
+                        val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                        startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxSys
+                        volumeLevel = startVol
                     },
                     onDragEnd = {
-                        if (gestureMode == 1) {
+                        if (dragActive && gestureMode == 1) {
                             SharedPlayerBridge.seekTo(seekTargetMs)
                         }
                         showSeekWatermark = false
                         showBrightnessHud = false
                         showVolumeHud = false
                         gestureMode = 0
+                        dragActive = false
                     },
                     onDragCancel = {
                         showSeekWatermark = false
                         showBrightnessHud = false
                         showVolumeHud = false
                         gestureMode = 0
+                        dragActive = false
                     },
                     onDrag = { change, dragAmount ->
+                        if (!dragActive || !currentSettings.swipeGesturesEnabled || currentIsLocked) return@detectDragGestures
                         change.consume()
                         dragAccumX += dragAmount.x
                         dragAccumY += dragAmount.y
@@ -355,18 +377,18 @@ fun PlayerScreen(
                         }
                         when (gestureMode) {
                             1 -> {
-                                // Smooth touch-slide seek across the video with watermark readout
-                                val dur = playbackState.durationMs
+                                // Smooth touch-slide seek across the video using live duration
+                                val dur = SharedPlayerBridge.state.value.durationMs
                                 if (dur > 0L) {
                                     val sensitivityMs = (dur.coerceAtMost(600_000L) * 0.45f).coerceAtLeast(60_000f)
-                                    val deltaMs = ((dragAccumX / viewWidth) * sensitivityMs).toLong()
+                                    val deltaMs = ((dragAccumX / viewWidth.coerceAtLeast(1f)) * sensitivityMs).toLong()
                                     seekTargetMs = (seekStartMs + deltaMs).coerceIn(0L, dur)
-                                    showSeekWatermark = settings.seekWatermarkEnabled
+                                    showSeekWatermark = currentSettings.seekWatermarkEnabled
                                     controlsVisible = true
                                 }
                             }
                             2 -> {
-                                val nextB = (startBright - (dragAccumY / (viewHeight * 0.65f))).coerceIn(0.05f, 1f)
+                                val nextB = (startBright - (dragAccumY / (viewHeight.coerceAtLeast(1f) * 0.65f))).coerceIn(0.05f, 1f)
                                 brightnessLevel = nextB
                                 activity?.window?.let { win ->
                                     val lp = win.attributes
@@ -376,12 +398,12 @@ fun PlayerScreen(
                                 showBrightnessHud = true
                             }
                             3 -> {
-                                val nextV = (startVol - (dragAccumY / (viewHeight * 0.65f))).coerceIn(0f, 1f)
+                                val nextV = (startVol - (dragAccumY / (viewHeight.coerceAtLeast(1f) * 0.65f))).coerceIn(0f, 1f)
                                 volumeLevel = nextV
-                                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                                 audioManager.setStreamVolume(
                                     AudioManager.STREAM_MUSIC,
-                                    (nextV * max).toInt().coerceIn(0, max),
+                                    (nextV * max).roundToInt().coerceIn(0, max),
                                     0
                                 )
                                 showVolumeHud = true
@@ -741,9 +763,11 @@ fun PlayerScreen(
                             bufferedMs = playbackState.bufferedMs,
                             onSeek = { SharedPlayerBridge.seekTo(it) },
                             onSeekPreview = { previewMs ->
-                                if (!showSeekWatermark) seekStartMs = playbackState.positionMs
+                                if (!showSeekWatermark) {
+                                    seekStartMs = SharedPlayerBridge.state.value.positionMs.coerceAtLeast(0L)
+                                }
                                 seekTargetMs = previewMs
-                                if (settings.seekWatermarkEnabled) showSeekWatermark = true
+                                if (currentSettings.seekWatermarkEnabled) showSeekWatermark = true
                             },
                             onSeekEnd = { showSeekWatermark = false },
                             showTimes = true,

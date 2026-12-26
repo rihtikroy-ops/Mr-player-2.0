@@ -36,10 +36,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -884,10 +886,36 @@ fun PrismMediaProgressBar(
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    var pendingFraction by remember { mutableStateOf<Float?>(null) }
+
+    val currentDurationMs by rememberUpdatedState(durationMs)
+    val currentOnSeek by rememberUpdatedState(onSeek)
+    val currentOnSeekPreview by rememberUpdatedState(onSeekPreview)
+    val currentOnSeekEnd by rememberUpdatedState(onSeekEnd)
 
     val safeDuration = durationMs.coerceAtLeast(1L)
     val liveFraction = (positionMs.toFloat() / safeDuration).coerceIn(0f, 1f)
-    val activeFraction = if (isDragging) dragFraction else liveFraction
+
+    // Clear optimistic released position once ExoPlayer catches up or after short timeout
+    LaunchedEffect(positionMs, pendingFraction) {
+        val pending = pendingFraction ?: return@LaunchedEffect
+        val diffMs = kotlin.math.abs((liveFraction - pending) * safeDuration)
+        if (diffMs <= 1_500f) {
+            pendingFraction = null
+        }
+    }
+    LaunchedEffect(pendingFraction) {
+        if (pendingFraction != null) {
+            kotlinx.coroutines.delay(1_400L)
+            pendingFraction = null
+        }
+    }
+
+    val activeFraction = when {
+        isDragging -> dragFraction
+        pendingFraction != null -> pendingFraction ?: liveFraction
+        else -> liveFraction
+    }.coerceIn(0f, 1f)
     val bufferedFraction = (bufferedMs.toFloat() / safeDuration).coerceIn(0f, 1f)
 
     val displayedPosMs = (activeFraction * safeDuration).toLong()
@@ -916,42 +944,51 @@ fun PrismMediaProgressBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
+                    .height(48.dp)
                     .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                    .pointerInput(durationMs) {
+                    .pointerInput(Unit) {
                         detectTapGestures { offset ->
-                            if (durationMs > 0L) {
-                                val f = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                                onSeek((f * durationMs).toLong())
+                            val dur = currentDurationMs
+                            if (dur > 0L) {
+                                val f = (offset.x / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                pendingFraction = f
+                                currentOnSeek((f * dur).toLong())
                             }
                         }
                     }
-                    .pointerInput(durationMs) {
+                    .pointerInput(Unit) {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
-                                if (durationMs > 0L) {
+                                val dur = currentDurationMs
+                                if (dur > 0L) {
                                     isDragging = true
-                                    dragFraction = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                                    onSeekPreview?.invoke((dragFraction * durationMs).toLong())
+                                    dragFraction = (offset.x / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                    currentOnSeekPreview?.invoke((dragFraction * dur).toLong())
                                 }
                             },
                             onHorizontalDrag = { change, _ ->
-                                if (durationMs > 0L) {
+                                val dur = currentDurationMs
+                                if (dur > 0L) {
                                     change.consume()
-                                    dragFraction = (change.position.x / trackWidthPx).coerceIn(0f, 1f)
-                                    onSeekPreview?.invoke((dragFraction * durationMs).toLong())
+                                    dragFraction = (change.position.x / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                    currentOnSeekPreview?.invoke((dragFraction * dur).toLong())
                                 }
                             },
                             onDragEnd = {
                                 if (isDragging) {
-                                    onSeek((dragFraction * durationMs).toLong())
+                                    val dur = currentDurationMs
+                                    val targetF = dragFraction.coerceIn(0f, 1f)
+                                    if (dur > 0L) {
+                                        pendingFraction = targetF
+                                        currentOnSeek((targetF * dur).toLong())
+                                    }
                                     isDragging = false
-                                    onSeekEnd?.invoke()
+                                    currentOnSeekEnd?.invoke()
                                 }
                             },
                             onDragCancel = {
                                 isDragging = false
-                                onSeekEnd?.invoke()
+                                currentOnSeekEnd?.invoke()
                             }
                         )
                     },
@@ -992,16 +1029,19 @@ fun PrismMediaProgressBar(
                             }
                         )
                 )
+                val thumbSize = if (theme.liquidEnabled) 15.dp else 14.dp
                 Box(
                     modifier = Modifier
                         .offset {
+                            val thumbPx = thumbSize.toPx()
+                            val maxOffset = (trackWidthPx - thumbPx).coerceAtLeast(0f)
                             IntOffset(
-                                x = ((activeFraction * trackWidthPx) - 7.dp.toPx()).roundToInt(),
+                                x = ((activeFraction * trackWidthPx) - (thumbPx / 2f)).coerceIn(0f, maxOffset).roundToInt(),
                                 y = 0
                             )
                         }
                         .scale(dotScale)
-                        .size(if (theme.liquidEnabled) 15.dp else 14.dp)
+                        .size(thumbSize)
                         .then(
                             if (theme.liquidEnabled) {
                                 Modifier.shadow(4.dp, CircleShape, ambientColor = Color(0x88745EFF), spotColor = Color(0x88745EFF))

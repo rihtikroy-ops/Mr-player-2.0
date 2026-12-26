@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -251,16 +252,21 @@ fun LibraryScreen(
             .filter { searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true) }
     }
 
+    val currentPremiumCfg by rememberUpdatedState(premiumConfig)
+    val currentSettings by rememberUpdatedState(settings)
+    val currentActiveTab by rememberUpdatedState(activeTab)
+    val currentOpenFolder by rememberUpdatedState(openFolder)
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(premiumConfig.enabledFeatures, settings.folderViewMode, settings.fileViewMode, activeTab, openFolder) {
-                val pinchEnabled = premiumConfig.isEnabled(PremiumFeatureId.PINCH_TO_MORPH)
+            .pointerInput(Unit) {
                 var prevSpread = 0f
                 var pinchHandled = false
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pinchEnabled = currentPremiumCfg.isEnabled(PremiumFeatureId.PINCH_TO_MORPH)
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.size == 1) {
                             lastTapInBox = pressed[0].position
@@ -276,8 +282,8 @@ fun LibraryScreen(
                                 if (ratio > 1.28f || ratio < 0.78f) {
                                     pinchHandled = true
                                     val cycle = listOf(LibraryViewMode.LIST, LibraryViewMode.GRID_2, LibraryViewMode.GRID_3)
-                                    val isFolders = openFolder == null && activeTab == LibraryTab.FOLDERS
-                                    val cur = if (isFolders) settings.folderViewMode else settings.fileViewMode
+                                    val isFolders = currentOpenFolder == null && currentActiveTab == LibraryTab.FOLDERS
+                                    val cur = if (isFolders) currentSettings.folderViewMode else currentSettings.fileViewMode
                                     val idx = cycle.indexOf(cur).coerceAtLeast(0)
                                     val nextIdx = if (ratio > 1f) (idx + 1).coerceAtMost(cycle.lastIndex) else (idx - 1).coerceAtLeast(0)
                                     val nextMode = cycle[nextIdx]

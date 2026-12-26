@@ -43,6 +43,18 @@ object SharedPlayerBridge {
     private var pendingSettings: PlayerSettings = PlayerSettings()
     private var appContext: Context? = null
     private var listenerAttached: Player.Listener? = null
+    private var pendingSeekTargetMs: Long? = null
+    private var pendingSeekUntilMs: Long = 0L
+
+    private fun safeDurationMs(player: ExoPlayer): Long {
+        val raw = player.duration
+        return if (raw == C.TIME_UNSET || raw < 0L) 0L else raw
+    }
+
+    private fun clearPendingSeek() {
+        pendingSeekTargetMs = null
+        pendingSeekUntilMs = 0L
+    }
 
     fun ensureServiceStarted(context: Context) {
         appContext = context.applicationContext
@@ -79,7 +91,7 @@ object SharedPlayerBridge {
                 _state.update {
                     it.copy(
                         isBuffering = playbackState == Player.STATE_BUFFERING,
-                        durationMs = player.duration.coerceAtLeast(0L),
+                        durationMs = safeDurationMs(player),
                         bufferedMs = player.bufferedPosition.coerceAtLeast(0L),
                         audioSessionId = player.audioSessionId
                     )
@@ -87,12 +99,14 @@ object SharedPlayerBridge {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                clearPendingSeek()
                 val idx = player.currentMediaItemIndex
                 val matched = _state.value.playlist.getOrNull(idx)
                 _state.update {
                     it.copy(
                         currentItem = matched ?: it.currentItem,
-                        durationMs = player.duration.coerceAtLeast(0L),
+                        durationMs = safeDurationMs(player),
+                        positionMs = player.currentPosition.coerceAtLeast(0L),
                         videoWidth = 0,
                         videoHeight = 0,
                         abLoopA = null,
@@ -161,12 +175,15 @@ object SharedPlayerBridge {
         settings: PlayerSettings = pendingSettings
     ) {
         if (items.isEmpty()) return
+        clearPendingSeek()
         pendingSettings = settings
         val safeIdx = startIndex.coerceIn(0, items.lastIndex)
         _state.update {
             it.copy(
                 playlist = items,
                 currentItem = items[safeIdx],
+                positionMs = startPosMs.coerceAtLeast(0L),
+                durationMs = items[safeIdx].durationMs.coerceAtLeast(0L),
                 videoWidth = 0,
                 videoHeight = 0,
                 errorMessage = null,
@@ -220,23 +237,41 @@ object SharedPlayerBridge {
 
     fun syncProgress() {
         val player = _playerFlow.value ?: return
-        val pos = player.currentPosition.coerceAtLeast(0L)
-        val dur = player.duration.coerceAtLeast(0L)
+        val rawPos = player.currentPosition.coerceAtLeast(0L)
+        val dur = safeDurationMs(player)
         val buf = player.bufferedPosition.coerceAtLeast(0L)
         val playing = player.isPlaying
         val sessionId = player.audioSessionId
+
+        val now = android.os.SystemClock.elapsedRealtime()
+        val pending = pendingSeekTargetMs
+        val pos = if (pending != null) {
+            val settled = kotlin.math.abs(rawPos - pending) <= 1_500L
+            if (settled || now >= pendingSeekUntilMs) {
+                clearPendingSeek()
+                rawPos
+            } else {
+                // Keep optimistic target so UI slider NEVER snaps backward while decoder catches up
+                pending
+            }
+        } else {
+            rawPos
+        }
+
         val cur = _state.value
         val a = cur.abLoopA
         val b = cur.abLoopB
-        if (a != null && b != null && b > a && pos >= b) {
-            player.seekTo(a)
+        if (pending == null && a != null && b != null && b > a && pos >= b) {
+            seekTo(a)
+            return
         }
-        if (cur.positionMs != pos || cur.durationMs != dur || cur.bufferedMs != buf ||
+        val effectiveDur = if (dur > 0L) dur else cur.durationMs
+        if (cur.positionMs != pos || cur.durationMs != effectiveDur || cur.bufferedMs != buf ||
             cur.isPlaying != playing || cur.audioSessionId != sessionId
         ) {
             _state.value = cur.copy(
                 positionMs = pos,
-                durationMs = dur,
+                durationMs = effectiveDur,
                 bufferedMs = buf,
                 isPlaying = playing,
                 audioSessionId = sessionId
@@ -258,6 +293,7 @@ object SharedPlayerBridge {
     }
 
     fun stopAndClear() {
+        clearPendingSeek()
         val player = _playerFlow.value ?: return
         player.stop()
         player.clearMediaItems()
@@ -266,15 +302,18 @@ object SharedPlayerBridge {
 
     fun seekTo(posMs: Long) {
         val player = _playerFlow.value ?: return
-        val dur = player.duration.coerceAtLeast(0L)
+        val dur = safeDurationMs(player).takeIf { it > 0L } ?: _state.value.durationMs
         val target = if (dur > 0L) posMs.coerceIn(0L, dur) else posMs.coerceAtLeast(0L)
+        pendingSeekTargetMs = target
+        pendingSeekUntilMs = android.os.SystemClock.elapsedRealtime() + 1_600L
         player.seekTo(target)
         _state.update { it.copy(positionMs = target) }
     }
 
     fun seekBy(deltaMs: Long) {
         val player = _playerFlow.value ?: return
-        seekTo(player.currentPosition + deltaMs)
+        val basePos = pendingSeekTargetMs ?: player.currentPosition.coerceAtLeast(0L)
+        seekTo(basePos + deltaMs)
     }
 
     fun skipNext() {

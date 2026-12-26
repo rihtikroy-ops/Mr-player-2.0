@@ -81,7 +81,7 @@ class AudioFxController {
 
     fun applyLoudness(gainMb: Int) {
         runCatching {
-            loudness?.setTargetGain(gainMb.coerceIn(0, 1800))
+            loudness?.setTargetGain(gainMb.coerceIn(0, 2000))
             loudness?.enabled = gainMb > 0
         }
     }
