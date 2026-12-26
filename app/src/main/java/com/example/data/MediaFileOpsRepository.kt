@@ -281,8 +281,8 @@ class MediaFileOpsRepository(private val context: Context) {
     }
 
     private fun resolveRealFile(uri: Uri, item: MediaItemModel): File? {
-        if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
-            return File(uri.path!!)
+        if (uri.scheme == "file") {
+            uri.path?.takeIf { it.isNotBlank() }?.let { return File(it) }
         }
         if (uri.scheme == "content") {
             val dataPath = runCatching {

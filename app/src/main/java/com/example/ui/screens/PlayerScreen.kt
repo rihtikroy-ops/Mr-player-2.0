@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,6 +41,7 @@ import androidx.compose.material.icons.rounded.Hd
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -56,6 +56,9 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -147,8 +150,9 @@ fun PlayerScreen(
     var viewWidth by remember { mutableFloatStateOf(1f) }
     var viewHeight by remember { mutableFloatStateOf(1f) }
 
-    // Horizontal swipe watermark seek state
+    // Horizontal swipe watermark seek state + separate F1 scrubbing flag
     var showSeekWatermark by remember { mutableStateOf(false) }
+    var isScrubbingSeekbar by remember { mutableStateOf(false) }
     var seekStartMs by remember { mutableLongStateOf(0L) }
     var seekTargetMs by remember { mutableLongStateOf(0L) }
 
@@ -156,16 +160,15 @@ fun PlayerScreen(
     var showBrightnessHud by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
     var brightnessLevel by remember {
-        mutableFloatStateOf(
-            activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: 0.65f
-        )
+        val raw = runCatching { activity?.window?.attributes?.screenBrightness }.getOrNull()
+        mutableFloatStateOf(if (raw != null && raw.isFinite() && raw >= 0f) raw.coerceIn(0.05f, 1f) else 0.65f)
     }
     var volumeLevel by remember {
-        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max)
+        mutableFloatStateOf(safeGetMusicVolumeFraction(audioManager))
     }
 
-    // Dialog toggles
+    // Menu & Dialog toggles
+    var showMoreMenu by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showEqDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
@@ -274,9 +277,9 @@ fun PlayerScreen(
         }
     }
 
-    val anyDialogOpen = showSpeedDialog || showEqDialog || showSleepDialog || showTracksDialog || showOverloadDialog
-    LaunchedEffect(controlsVisible, playbackState.isPlaying, isLocked, showSeekWatermark, anyDialogOpen, showRadialMenu) {
-        if (controlsVisible && playbackState.isPlaying && !isLocked && !showSeekWatermark && !anyDialogOpen && !showRadialMenu) {
+    val anyDialogOpen = showSpeedDialog || showEqDialog || showSleepDialog || showTracksDialog || showOverloadDialog || showMoreMenu
+    LaunchedEffect(controlsVisible, playbackState.isPlaying, isLocked, showSeekWatermark, isScrubbingSeekbar, anyDialogOpen, showRadialMenu) {
+        if (controlsVisible && playbackState.isPlaying && !isLocked && !showSeekWatermark && !isScrubbingSeekbar && !anyDialogOpen && !showRadialMenu) {
             delay(4200L)
             controlsVisible = false
         }
@@ -368,6 +371,7 @@ fun PlayerScreen(
                 var dragAccumY = 0f
                 var startBright = 0.65f
                 var startVol = 0.5f
+                var lastAppliedVolStep = -1
                 var dragActive = false
                 detectDragGestures(
                     onDragStart = {
@@ -384,13 +388,13 @@ fun PlayerScreen(
                         gestureMode = 0
                         dragAccumX = 0f
                         dragAccumY = 0f
+                        lastAppliedVolStep = -1
                         // Read LIVE playback position (never stale closure snapshot!) so sliding forward ALWAYS moves forward!
                         val livePos = SharedPlayerBridge.state.value.positionMs.coerceAtLeast(0L)
                         seekStartMs = livePos
                         seekTargetMs = livePos
-                        startBright = currentBrightness
-                        val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                        startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxSys
+                        startBright = if (currentBrightness.isFinite()) currentBrightness.coerceIn(0.05f, 1f) else 0.65f
+                        startVol = safeGetMusicVolumeFraction(audioManager)
                         volumeLevel = startVol
                     },
                     onDragEnd = {
@@ -402,6 +406,7 @@ fun PlayerScreen(
                         showVolumeHud = false
                         gestureMode = 0
                         dragActive = false
+                        lastAppliedVolStep = -1
                     },
                     onDragCancel = {
                         showSeekWatermark = false
@@ -409,10 +414,12 @@ fun PlayerScreen(
                         showVolumeHud = false
                         gestureMode = 0
                         dragActive = false
+                        lastAppliedVolStep = -1
                     },
                     onDrag = { change, dragAmount ->
                         if (!dragActive || !currentSettings.swipeGesturesEnabled || currentIsLocked) return@detectDragGestures
                         change.consume()
+                        if (!dragAmount.x.isFinite() || !dragAmount.y.isFinite()) return@detectDragGestures
                         dragAccumX += dragAmount.x
                         dragAccumY += dragAmount.y
                         if (gestureMode == 0 && (abs(dragAccumX) > 14f || abs(dragAccumY) > 14f)) {
@@ -424,35 +431,36 @@ fun PlayerScreen(
                         }
                         when (gestureMode) {
                             1 -> {
-                                // Smooth touch-slide seek across the video using live duration
                                 val dur = SharedPlayerBridge.state.value.durationMs
                                 if (dur > 0L) {
+                                    val wSafe = viewWidth.takeIf { it.isFinite() && it > 1f } ?: 1f
                                     val sensitivityMs = (dur.coerceAtMost(600_000L) * 0.45f).coerceAtLeast(60_000f)
-                                    val deltaMs = ((dragAccumX / viewWidth.coerceAtLeast(1f)) * sensitivityMs).toLong()
+                                    val deltaMs = ((dragAccumX / wSafe) * sensitivityMs).toLong()
                                     seekTargetMs = (seekStartMs + deltaMs).coerceIn(0L, dur)
                                     showSeekWatermark = currentSettings.seekWatermarkEnabled
                                     controlsVisible = true
                                 }
                             }
                             2 -> {
-                                val nextB = (startBright - (dragAccumY / (viewHeight.coerceAtLeast(1f) * 0.65f))).coerceIn(0.05f, 1f)
+                                val hSafe = (viewHeight.takeIf { it.isFinite() && it > 1f } ?: 1f) * 0.65f
+                                val rawB = startBright - (dragAccumY / hSafe)
+                                val nextB = if (rawB.isFinite()) rawB.coerceIn(0.05f, 1f) else startBright
                                 brightnessLevel = nextB
-                                activity?.window?.let { win ->
-                                    val lp = win.attributes
-                                    lp.screenBrightness = nextB
-                                    win.attributes = lp
+                                runCatching {
+                                    activity?.window?.let { win ->
+                                        val lp = win.attributes
+                                        lp.screenBrightness = nextB
+                                        win.attributes = lp
+                                    }
                                 }
                                 showBrightnessHud = true
                             }
                             3 -> {
-                                val nextV = (startVol - (dragAccumY / (viewHeight.coerceAtLeast(1f) * 0.65f))).coerceIn(0f, 1f)
+                                val hSafe = (viewHeight.takeIf { it.isFinite() && it > 1f } ?: 1f) * 0.65f
+                                val rawV = startVol - (dragAccumY / hSafe)
+                                val nextV = if (rawV.isFinite()) rawV.coerceIn(0f, 1f) else startVol
                                 volumeLevel = nextV
-                                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                audioManager.setStreamVolume(
-                                    AudioManager.STREAM_MUSIC,
-                                    (nextV * max).roundToInt().coerceIn(0, max),
-                                    0
-                                )
+                                lastAppliedVolStep = safeSetMusicVolumeStep(audioManager, nextV, lastAppliedVolStep)
                                 showVolumeHud = true
                             }
                         }
@@ -695,128 +703,175 @@ fun PlayerScreen(
                             }
                         }
 
-                        // Floating PiP Button
-                        IconButton(onClick = onEnterPip, modifier = Modifier.testTag("player_pip_btn")) {
-                            Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "Floating PiP window", tint = theme.primary)
-                        }
-
-                        IconButton(onClick = { showTracksDialog = true }, modifier = Modifier.testTag("player_tracks_btn")) {
-                            Icon(Icons.Rounded.Subtitles, contentDescription = "Subtitles and Audio", tint = Color.White)
-                        }
-
-                        IconButton(
-                            onClick = {
-                                val next = !isLandscape
-                                manualOrientationOverride = next
-                                isLandscape = next
-                                activity?.requestedOrientation = if (next) {
-                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                } else {
-                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                }
-                            },
-                            modifier = Modifier.testTag("player_rotate_btn")
-                        ) {
-                            Icon(Icons.Rounded.ScreenRotation, contentDescription = "Rotate screen", tint = Color.White)
-                        }
-                    }
-
-                    // BOTTOM CONTROLS
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Futuristic Quick Tool Strip
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            item {
-                                PlayerChipButton(
-                                    label = "${String.format(java.util.Locale.US, "%.2f", playbackState.playbackSpeed)}x",
-                                    icon = Icons.Rounded.Speed,
-                                    active = abs(playbackState.playbackSpeed - 1.0f) > 0.05f,
-                                    onClick = { showSpeedDialog = true }
+                        // Clean 3-Dot Overflow Menu (declutters all secondary player tools into one sleek menu)
+                        Box {
+                            IconButton(
+                                onClick = { showMoreMenu = true },
+                                modifier = Modifier.testTag("player_more_menu_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Player options menu",
+                                    tint = Color.White
                                 )
                             }
-                            item {
-                                PlayerChipButton(
-                                    label = playbackState.aspectRatio.label,
-                                    icon = Icons.Rounded.AspectRatio,
-                                    active = playbackState.aspectRatio != AspectRatioMode.FIT,
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                                containerColor = theme.menuBg
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Floating PiP Window", color = theme.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = null, tint = theme.primary) },
+                                    onClick = { showMoreMenu = false; onEnterPip() },
+                                    modifier = Modifier.testTag("player_pip_btn")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Audio & Subtitles", color = theme.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.Subtitles, contentDescription = null, tint = theme.textPrimary) },
+                                    onClick = { showMoreMenu = false; showTracksDialog = true },
+                                    modifier = Modifier.testTag("player_tracks_btn")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isLandscape) "Rotate: Portrait" else "Rotate: Landscape", color = theme.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.ScreenRotation, contentDescription = null, tint = theme.textPrimary) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        val next = !isLandscape
+                                        manualOrientationOverride = next
+                                        isLandscape = next
+                                        runCatching {
+                                            activity?.requestedOrientation = if (next) {
+                                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                            } else {
+                                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("player_rotate_btn")
+                                )
+                                HorizontalDivider(color = theme.borderColor.copy(alpha = 0.25f))
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "Playback Speed (${String.format(java.util.Locale.US, "%.2f", playbackState.playbackSpeed)}x)",
+                                            color = theme.textPrimary
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Speed,
+                                            contentDescription = null,
+                                            tint = if (abs(playbackState.playbackSpeed - 1.0f) > 0.05f) theme.primary else theme.textPrimary
+                                        )
+                                    },
+                                    onClick = { showMoreMenu = false; showSpeedDialog = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Aspect Ratio (${playbackState.aspectRatio.label})", color = theme.textPrimary) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.AspectRatio,
+                                            contentDescription = null,
+                                            tint = if (playbackState.aspectRatio != AspectRatioMode.FIT) theme.primary else theme.textPrimary
+                                        )
+                                    },
                                     onClick = {
                                         val entries = AspectRatioMode.entries
                                         val next = entries[(entries.indexOf(playbackState.aspectRatio) + 1) % entries.size]
                                         SharedPlayerBridge.setAspectRatio(next)
+                                        doubleTapHint = next.label
+                                        showMoreMenu = false
                                     }
                                 )
-                            }
-                            item {
-                                PlayerChipButton(
-                                    label = "EQ",
-                                    icon = Icons.Rounded.GraphicEq,
-                                    active = settings.bassBoostStrength > 0,
-                                    onClick = { showEqDialog = true }
+                                DropdownMenuItem(
+                                    text = { Text("Equalizer & Bass Boost", color = theme.textPrimary) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.GraphicEq,
+                                            contentDescription = null,
+                                            tint = if (settings.bassBoostStrength > 0) theme.primary else theme.textPrimary
+                                        )
+                                    },
+                                    onClick = { showMoreMenu = false; showEqDialog = true }
                                 )
-                            }
-                            item {
                                 val abLabel = when {
-                                    playbackState.abLoopA != null && playbackState.abLoopB != null -> "A-B ON"
-                                    playbackState.abLoopA != null -> "Set B"
-                                    else -> "A-B"
+                                    playbackState.abLoopA != null && playbackState.abLoopB != null -> "A-B Loop (ON • Clear)"
+                                    playbackState.abLoopA != null -> "A-B Loop (Set B)"
+                                    else -> "A-B Loop (Set A)"
                                 }
-                                PlayerChipButton(
-                                    label = abLabel,
-                                    icon = Icons.Rounded.Repeat,
-                                    active = playbackState.abLoopA != null,
-                                    onClick = { SharedPlayerBridge.setAbLoopPoint() }
+                                DropdownMenuItem(
+                                    text = { Text(abLabel, color = theme.textPrimary) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Repeat,
+                                            contentDescription = null,
+                                            tint = if (playbackState.abLoopA != null) theme.primary else theme.textPrimary
+                                        )
+                                    },
+                                    onClick = { SharedPlayerBridge.setAbLoopPoint(); showMoreMenu = false }
                                 )
-                            }
-                            item {
                                 val timerLabel = if (playbackState.sleepTimerMinutes != null) {
-                                    formatDuration(playbackState.sleepTimerRemainingSec * 1000L)
-                                } else "Timer"
-                                PlayerChipButton(
-                                    label = timerLabel,
-                                    icon = Icons.Rounded.Timer,
-                                    active = playbackState.sleepTimerMinutes != null,
-                                    onClick = { showSleepDialog = true }
+                                    "Sleep Timer (${formatDuration(playbackState.sleepTimerRemainingSec * 1000L)})"
+                                } else "Sleep Timer"
+                                DropdownMenuItem(
+                                    text = { Text(timerLabel, color = theme.textPrimary) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Timer,
+                                            contentDescription = null,
+                                            tint = if (playbackState.sleepTimerMinutes != null) theme.primary else theme.textPrimary
+                                        )
+                                    },
+                                    onClick = { showMoreMenu = false; showSleepDialog = true }
                                 )
-                            }
-                            item {
-                                PlayerChipButton(
-                                    label = if (settings.hdrBoostEnabled) "HDR ON" else "HDR",
-                                    icon = Icons.Rounded.Hd,
-                                    active = settings.hdrBoostEnabled,
-                                    onClick = { onUpdateSettings { it.copy(hdrBoostEnabled = !it.hdrBoostEnabled) } }
+                                HorizontalDivider(color = theme.borderColor.copy(alpha = 0.25f))
+                                DropdownMenuItem(
+                                    text = { Text(if (settings.hdrBoostEnabled) "HDR Boost: ON" else "HDR Boost: OFF", color = theme.textPrimary) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Hd,
+                                            contentDescription = null,
+                                            tint = if (settings.hdrBoostEnabled) theme.primary else theme.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        onUpdateSettings { it.copy(hdrBoostEnabled = !it.hdrBoostEnabled) }
+                                        showMoreMenu = false
+                                    }
                                 )
-                            }
-                            if (premiumConfig.isEnabled(PremiumFeatureId.BOOST_CLARITY_HDR)) {
-                                item {
-                                    PlayerChipButton(
-                                        label = if (clarityBoostOn) "Clarity ON" else "Clarity",
-                                        icon = Icons.Rounded.AutoAwesome,
-                                        active = clarityBoostOn,
+                                if (premiumConfig.isEnabled(PremiumFeatureId.BOOST_CLARITY_HDR)) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (clarityBoostOn) "Clarity HDR: ON" else "Clarity HDR: OFF", color = theme.textPrimary) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = if (clarityBoostOn) theme.primary else theme.textPrimary
+                                            )
+                                        },
                                         onClick = {
                                             clarityBoostOn = !clarityBoostOn
                                             doubleTapHint = if (clarityBoostOn) "Clarity HDR Boost ON" else "Clarity OFF"
+                                            showMoreMenu = false
                                         }
                                     )
                                 }
-                            }
-                            if (premiumConfig.isEnabled(PremiumFeatureId.VOLUME_OVERLOAD_300)) {
-                                item {
+                                if (premiumConfig.isEnabled(PremiumFeatureId.VOLUME_OVERLOAD_300)) {
                                     val boostLabel = if (settings.loudnessBoostMb > 0) {
-                                        "${(100 + settings.loudnessBoostMb / 10).coerceAtMost(premiumConfig.maxVolumeBoostPercent)}%"
-                                    } else "Vol+"
-                                    PlayerChipButton(
-                                        label = boostLabel,
-                                        icon = Icons.Rounded.VolumeUp,
-                                        active = settings.loudnessBoostMb > 0,
+                                        "Volume Overload (${(100 + settings.loudnessBoostMb / 10).coerceAtMost(premiumConfig.maxVolumeBoostPercent)}%)"
+                                    } else "Volume Overload (0–${premiumConfig.maxVolumeBoostPercent}%)"
+                                    DropdownMenuItem(
+                                        text = { Text(boostLabel, color = theme.textPrimary) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.VolumeUp,
+                                                contentDescription = null,
+                                                tint = if (settings.loudnessBoostMb > 0) Color(0xFFFF5252) else theme.textPrimary
+                                            )
+                                        },
                                         onClick = {
+                                            showMoreMenu = false
                                             overloadPercent = ((volumeLevel * 100f) + (settings.loudnessBoostMb / 10f))
                                                 .coerceIn(0f, premiumConfig.maxVolumeBoostPercent.toFloat())
                                             showOverloadDialog = true
@@ -825,12 +880,21 @@ fun PlayerScreen(
                                 }
                             }
                         }
+                    }
 
+                    // BOTTOM CONTROLS (Clutter-free seekbar + transport row)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         // F1: Hover Frame Thumbnail Preview floating right above seekbar while scrubbing
                         if (premiumConfig.isEnabled(PremiumFeatureId.SEEKBAR_FRAME_PREVIEW)) {
                             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 SeekbarFramePreviewCard(
-                                    visible = showSeekWatermark,
+                                    visible = isScrubbingSeekbar,
                                     uriString = playbackState.currentItem?.uriString,
                                     previewMs = seekTargetMs,
                                     isVideo = !isAudioOnly
@@ -847,13 +911,17 @@ fun PlayerScreen(
                             bufferedMs = playbackState.bufferedMs,
                             onSeek = { SharedPlayerBridge.seekTo(it) },
                             onSeekPreview = { previewMs ->
-                                if (!showSeekWatermark) {
+                                if (!isScrubbingSeekbar) {
                                     seekStartMs = SharedPlayerBridge.state.value.positionMs.coerceAtLeast(0L)
                                 }
+                                isScrubbingSeekbar = true
                                 seekTargetMs = previewMs
                                 if (currentSettings.seekWatermarkEnabled) showSeekWatermark = true
                             },
-                            onSeekEnd = { showSeekWatermark = false },
+                            onSeekEnd = {
+                                isScrubbingSeekbar = false
+                                showSeekWatermark = false
+                            },
                             showTimes = true,
                             modifier = Modifier.testTag("player_progress_bar")
                         )
@@ -976,14 +1044,9 @@ fun PlayerScreen(
                         value = overloadPercent.coerceIn(0f, maxBoost),
                         onValueChange = { nextPct ->
                             overloadPercent = nextPct
-                            val sysFrac = (nextPct / 100f).coerceIn(0f, 1f)
+                            val sysFrac = if (nextPct.isFinite()) (nextPct / 100f).coerceIn(0f, 1f) else 0.5f
                             volumeLevel = sysFrac
-                            val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                            audioManager.setStreamVolume(
-                                AudioManager.STREAM_MUSIC,
-                                (sysFrac * maxSys).toInt().coerceIn(0, maxSys),
-                                0
-                            )
+                            safeSetMusicVolumeStep(audioManager, sysFrac, -1)
                             val extraMb = ((nextPct - 100f).coerceAtLeast(0f) * 10f).toInt().coerceIn(0, 2000)
                             onUpdateSettings { it.copy(loudnessBoostMb = extraMb) }
                         },
@@ -1031,31 +1094,25 @@ fun PlayerScreen(
     }
 }
 
-@Composable
-private fun PlayerChipButton(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    active: Boolean,
-    onClick: () -> Unit
-) {
-    val theme = LocalPrismTheme.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (active) theme.primary.copy(alpha = 0.28f) else Color(0x660B101D),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (active) theme.primary else Color.White.copy(alpha = 0.22f)),
-        modifier = Modifier.height(48.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(icon, contentDescription = label, tint = if (active) theme.primary else Color.White, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) theme.primary else Color.White)
-        }
-    }
-}
+private fun safeGetMusicVolumeFraction(audioManager: AudioManager): Float = runCatching {
+    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+    (cur.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+}.getOrDefault(0.5f)
+
+private fun safeSetMusicVolumeStep(
+    audioManager: AudioManager,
+    fraction: Float,
+    lastAppliedStep: Int
+): Int = runCatching {
+    if (audioManager.isVolumeFixed) return lastAppliedStep
+    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val safeFrac = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0.5f
+    val targetStep = (safeFrac * max).roundToInt().coerceIn(0, max)
+    if (targetStep == lastAppliedStep) return lastAppliedStep
+    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+    targetStep
+}.getOrDefault(lastAppliedStep)
 
 @Composable
 private fun AudioVisualizerStage(

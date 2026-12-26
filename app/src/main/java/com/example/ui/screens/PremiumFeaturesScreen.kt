@@ -21,12 +21,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import android.os.Build
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Gesture
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Palette
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -69,7 +73,9 @@ import com.example.model.AdminAuthHelper
 import com.example.model.AppThemeId
 import com.example.model.PremiumCategory
 import com.example.model.PremiumConfig
+import com.example.model.PremiumFeatureGuide
 import com.example.model.PremiumFeatureId
+import com.example.model.guide
 import com.example.ui.components.BiometricHelper
 import com.example.ui.components.PrismActionButton
 import com.example.ui.components.PrismSurfaceCard
@@ -108,6 +114,7 @@ fun PremiumFeaturesScreen(
     }
 
     var showPinDialog by remember { mutableStateOf(false) }
+    var noticeFeature by remember { mutableStateOf<PremiumFeatureId?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -231,6 +238,22 @@ fun PremiumFeaturesScreen(
             items(itemsInCat, key = { it.name }) { feature ->
                 val enabled = config.isEnabled(feature)
                 val matchedTheme = AppThemeId.entries.firstOrNull { feature.matchesTheme(it) }
+                val missingReqs = remember(enabled, config.enabledFeatures, feature) {
+                    if (enabled) config.missingRequirementsFor(feature) else emptyList()
+                }
+                val activeConflicts = remember(enabled, config.enabledFeatures, feature) {
+                    if (enabled) config.activeConflictsFor(feature) else emptyList()
+                }
+                val needsApi33 = enabled && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && (
+                    feature == PremiumFeatureId.AGSL_LIQUID_REFRACTION ||
+                        feature == PremiumFeatureId.CHROMATIC_DISPERSION ||
+                        feature == PremiumFeatureId.LAVA_HEAT_DISTORTION
+                    )
+                val needsThemeSelect = enabled && (
+                    ((feature == PremiumFeatureId.AGSL_LIQUID_REFRACTION || feature == PremiumFeatureId.CHROMATIC_DISPERSION) &&
+                        activeTheme != AppThemeId.LIQUID_GLASS) ||
+                        (feature == PremiumFeatureId.LAVA_HEAT_DISTORTION && activeTheme != AppThemeId.LAVA_HOT)
+                    )
                 PrismSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Row(
@@ -262,7 +285,21 @@ fun PremiumFeaturesScreen(
                                     color = theme.textSecondary
                                 )
                             }
-                            Spacer(Modifier.width(8.dp))
+                            IconButton(
+                                onClick = { noticeFeature = feature },
+                                modifier = Modifier.testTag("prem_info_${feature.name.lowercase()}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = "How ${feature.title} works",
+                                    tint = if (missingReqs.isNotEmpty() || activeConflicts.isNotEmpty() || needsApi33 || needsThemeSelect) {
+                                        Color(0xFFFFB74D)
+                                    } else {
+                                        theme.textSecondary
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             Switch(
                                 checked = enabled,
                                 onCheckedChange = { on ->
@@ -271,7 +308,15 @@ fun PremiumFeaturesScreen(
                                         if (on) nextSet.add(feature.name) else nextSet.remove(feature.name)
                                         cur.copy(enabledFeatures = nextSet)
                                     }
-                                    if (!on && matchedTheme != null && activeTheme == matchedTheme) {
+                                    if (on) {
+                                        noticeFeature = feature
+                                        val miss = feature.guide().requiresFeatures.filterNot { it.name in config.enabledFeatures }
+                                        val conf = feature.guide().conflictsWith.filter { it.name in config.enabledFeatures }
+                                        when {
+                                            miss.isNotEmpty() -> onShowMessage("Turn ON ${miss.joinToString { it.title }} for ${feature.title} to work")
+                                            conf.isNotEmpty() -> onShowMessage("Note: ${feature.title} shares controls with ${conf.joinToString { it.title }}")
+                                        }
+                                    } else if (matchedTheme != null && activeTheme == matchedTheme) {
                                         onApplyTheme(AppThemeId.FROSTY_GLASS)
                                     }
                                 },
@@ -281,6 +326,66 @@ fun PremiumFeaturesScreen(
                                 ),
                                 modifier = Modifier.testTag("prem_toggle_${feature.name.lowercase()}")
                             )
+                        }
+
+                        // Inline live requirement / conflict warnings
+                        if (missingReqs.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 6.dp)
+                            ) {
+                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Requires ON: ${missingReqs.joinToString { it.title }}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFFB74D)
+                                )
+                            }
+                        } else if (needsApi33) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 6.dp)
+                            ) {
+                                Icon(Icons.Rounded.Info, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Requires Android 13+ (API 33+) — skipped on this OS version",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFFB74D)
+                                )
+                            }
+                        } else if (needsThemeSelect) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 6.dp)
+                            ) {
+                                Icon(Icons.Rounded.Palette, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = if (feature == PremiumFeatureId.LAVA_HEAT_DISTORTION) {
+                                        "Apply Lava Hot theme to see this shader"
+                                    } else {
+                                        "Apply Liquid Glass theme to see this shader"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFFB74D)
+                                )
+                            }
+                        }
+                        if (activeConflicts.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = Color(0xFFFF8A80), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Overlap with: ${activeConflicts.joinToString { it.title }} (tap ⓘ)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFF8A80)
+                                )
+                            }
                         }
 
                         // Quick Apply button for enabled themes
@@ -431,6 +536,184 @@ fun PremiumFeaturesScreen(
             onDismiss = { showPinDialog = false }
         )
     }
+
+    noticeFeature?.let { feature ->
+        FeatureNoticeDialog(
+            feature = feature,
+            guide = feature.guide(),
+            config = config,
+            activeTheme = activeTheme,
+            onEnableFeature = { req ->
+                onUpdateConfig { cur ->
+                    cur.copy(enabledFeatures = cur.enabledFeatures + req.name)
+                }
+                onShowMessage("${req.title} enabled")
+            },
+            onDisableFeature = { conflict ->
+                onUpdateConfig { cur ->
+                    cur.copy(enabledFeatures = cur.enabledFeatures - conflict.name)
+                }
+                onShowMessage("${conflict.title} disabled")
+            },
+            onApplyTheme = { targetTheme ->
+                onApplyTheme(targetTheme)
+                onShowMessage("Applied ${targetTheme.title}")
+            },
+            onDismiss = { noticeFeature = null }
+        )
+    }
+}
+
+@Composable
+private fun FeatureNoticeDialog(
+    feature: PremiumFeatureId,
+    guide: PremiumFeatureGuide,
+    config: PremiumConfig,
+    activeTheme: AppThemeId,
+    onEnableFeature: (PremiumFeatureId) -> Unit,
+    onDisableFeature: (PremiumFeatureId) -> Unit,
+    onApplyTheme: (AppThemeId) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val theme = LocalPrismTheme.current
+    val badge = feature.codeBadge ?: if (feature.number < 100) "#${feature.number}" else "PRO"
+    val missingReqs = guide.requiresFeatures.filterNot { config.isEnabled(it) }
+    val activeConflicts = guide.conflictsWith.filter { config.isEnabled(it) }
+    val targetTheme = when (feature) {
+        PremiumFeatureId.AGSL_LIQUID_REFRACTION,
+        PremiumFeatureId.CHROMATIC_DISPERSION -> AppThemeId.LIQUID_GLASS
+        PremiumFeatureId.LAVA_HEAT_DISTORTION -> AppThemeId.LAVA_HOT
+        else -> AppThemeId.entries.firstOrNull { feature.matchesTheme(it) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = theme.menuBg,
+        icon = {
+            Icon(
+                imageVector = if (missingReqs.isNotEmpty() || activeConflicts.isNotEmpty()) Icons.Rounded.WarningAmber else Icons.Rounded.Info,
+                contentDescription = null,
+                tint = if (missingReqs.isNotEmpty() || activeConflicts.isNotEmpty()) Color(0xFFFFB74D) else theme.primary
+            )
+        },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = CircleShape, color = theme.primary.copy(alpha = 0.2f)) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = theme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                PrismText(feature.title, style = MaterialTheme.typography.titleMedium)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "HOW IT WORKS",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = theme.primary
+                )
+                Text(
+                    text = guide.howItWorks,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textPrimary
+                )
+
+                if (guide.requiresFeatures.isNotEmpty() || !guide.requiresNote.isNullOrBlank()) {
+                    HorizontalDivider(color = theme.borderColor.copy(alpha = 0.3f))
+                    Text(
+                        text = "REQUIREMENTS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (missingReqs.isNotEmpty()) Color(0xFFFFB74D) else theme.accent
+                    )
+                    guide.requiresFeatures.forEach { req ->
+                        val isOn = config.isEnabled(req)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (isOn) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = if (isOn) Color(0xFF69F0AE) else Color(0xFFFFB74D),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "${req.title} (${if (isOn) "ON" else "OFF"})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = theme.textPrimary
+                                )
+                            }
+                            if (!isOn) {
+                                TextButton(onClick = { onEnableFeature(req) }) {
+                                    Text("Turn ON", color = theme.primary, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                    guide.requiresNote?.let { note ->
+                        Text(text = note, style = MaterialTheme.typography.bodySmall, color = theme.textSecondary)
+                    }
+                    if (targetTheme != null && activeTheme != targetTheme && config.isThemeAllowed(targetTheme)) {
+                        TextButton(
+                            onClick = { onApplyTheme(targetTheme) },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(16.dp), tint = theme.primary)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Apply ${targetTheme.title}", color = theme.primary, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                if (guide.conflictsWith.isNotEmpty() || !guide.conflictNote.isNullOrBlank()) {
+                    HorizontalDivider(color = theme.borderColor.copy(alpha = 0.3f))
+                    Text(
+                        text = "CONFLICTS / OVERLAP",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (activeConflicts.isNotEmpty()) Color(0xFFFF8A80) else theme.textSecondary
+                    )
+                    guide.conflictNote?.let { note ->
+                        Text(text = note, style = MaterialTheme.typography.bodySmall, color = theme.textSecondary)
+                    }
+                    activeConflicts.forEach { conflict ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "${conflict.title} is ON",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFF8A80),
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { onDisableFeature(conflict) }) {
+                                Text("Turn OFF", color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("feature_notice_close_btn")
+            ) {
+                Text("Close", color = theme.primary, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 @Composable

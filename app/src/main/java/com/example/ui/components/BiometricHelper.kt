@@ -30,14 +30,14 @@ import kotlin.math.sin
 
 object BiometricHelper {
 
-    fun canUseBiometric(context: Context): Boolean {
+    fun canUseBiometric(context: Context): Boolean = runCatching {
         val manager = BiometricManager.from(context)
         val result = manager.canAuthenticate(
             BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.BIOMETRIC_WEAK
         )
-        return result == BiometricManager.BIOMETRIC_SUCCESS
-    }
+        result == BiometricManager.BIOMETRIC_SUCCESS
+    }.getOrDefault(false)
 
     fun authenticate(
         activity: FragmentActivity,
@@ -120,8 +120,10 @@ fun DeviceTiltProvider(
         var smoothY = 0f
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                val rawX = (event.values.getOrNull(0) ?: 0f) / 9.81f
-                val rawY = (event.values.getOrNull(1) ?: 0f) / 9.81f
+                val v0 = event.values.getOrNull(0)?.takeIf { it.isFinite() } ?: 0f
+                val v1 = event.values.getOrNull(1)?.takeIf { it.isFinite() } ?: 0f
+                val rawX = v0 / 9.81f
+                val rawY = v1 / 9.81f
                 smoothX = smoothX * 0.84f + rawX.coerceIn(-1f, 1f) * 0.16f
                 smoothY = smoothY * 0.84f + (rawY - 0.35f).coerceIn(-1f, 1f) * 0.16f
                 holder.tilt.value = Offset(smoothX, smoothY)
@@ -129,8 +131,8 @@ fun DeviceTiltProvider(
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
-        sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
-        onDispose { sm.unregisterListener(listener) }
+        runCatching { sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME) }
+        onDispose { runCatching { sm.unregisterListener(listener) } }
     }
 
     CompositionLocalProvider(

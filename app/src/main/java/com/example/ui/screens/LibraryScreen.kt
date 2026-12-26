@@ -67,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -287,7 +288,7 @@ fun LibraryScreen(
                                 pressed[0].position.x - pressed[1].position.x,
                                 pressed[0].position.y - pressed[1].position.y
                             )
-                            if (prevSpread > 20f && !pinchHandled) {
+                            if (d.isFinite() && prevSpread > 20f && !pinchHandled) {
                                 val ratio = d / prevSpread
                                 if (ratio > 1.28f || ratio < 0.78f) {
                                     pinchHandled = true
@@ -333,6 +334,12 @@ fun LibraryScreen(
             ),
             label = "elasticScrollX"
         )
+        val activeItem = playbackState.currentItem
+        val showMiniPlayer = activeItem != null && playbackState.isPlaying && !selectionMode
+        val fabFanEnabled = premiumConfig.isEnabled(PremiumFeatureId.EXPANDING_FAB_FAN)
+        LaunchedEffect(fabFanEnabled) {
+            if (!fabFanEnabled) showFabFan = false
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -345,7 +352,7 @@ fun LibraryScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = if (playbackState.currentItem != null) 168.dp else 108.dp
+                bottom = if (showMiniPlayer) 168.dp else 108.dp
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1163,8 +1170,7 @@ fun LibraryScreen(
             }
         }
 
-        val activeItem = playbackState.currentItem
-        if (activeItem != null && !selectionMode) {
+        if (showMiniPlayer && activeItem != null) {
             MiniPlayerDock(
                 item = activeItem,
                 state = playbackState,
@@ -1178,7 +1184,7 @@ fun LibraryScreen(
         }
 
         // U11 + U1: Expanding Floating Action Menu (FAB Fan gated by Premium Admin toggle)
-        if (!selectionMode && premiumConfig.isEnabled(PremiumFeatureId.EXPANDING_FAB_FAN)) {
+        if (!selectionMode && fabFanEnabled) {
             val fabActions = remember(openFolder, folders, premiumConfig) {
                 buildList {
                     add(RadialActionItem("Add Folder", Icons.Rounded.CreateNewFolder) { folderPicker.launch(null) })
@@ -1209,7 +1215,7 @@ fun LibraryScreen(
                     .align(Alignment.BottomEnd)
                     .padding(
                         end = 16.dp,
-                        bottom = if (activeItem != null) 96.dp else 16.dp
+                        bottom = if (showMiniPlayer) 96.dp else 16.dp
                     )
             )
         }

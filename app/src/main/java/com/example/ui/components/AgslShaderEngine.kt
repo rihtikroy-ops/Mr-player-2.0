@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.app.Activity
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
 import androidx.compose.animation.AnimatedContent
@@ -130,13 +131,16 @@ object AgslShaderEngine {
         dispersion: Float = 0.85f
     ): androidx.compose.ui.graphics.RenderEffect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || shaderObj == null) return null
-        if (widthPx < 4f || heightPx < 4f) return null
+        if (!widthPx.isFinite() || !heightPx.isFinite() || widthPx < 4f || heightPx < 4f) return null
+        val safeTime = if (timeSec.isFinite()) timeSec else 0f
+        val safeInt = if (intensity.isFinite()) intensity.coerceIn(0f, 1.5f) else 0.7f
+        val safeDisp = if (dispersion.isFinite()) dispersion.coerceIn(0f, 1.5f) else 0.7f
         return runCatching {
             val shader = shaderObj as RuntimeShader
             shader.setFloatUniform("resolution", widthPx, heightPx)
-            shader.setFloatUniform("time", timeSec)
-            shader.setFloatUniform("intensity", intensity)
-            shader.setFloatUniform("dispersion", dispersion)
+            shader.setFloatUniform("time", safeTime)
+            shader.setFloatUniform("intensity", safeInt)
+            shader.setFloatUniform("dispersion", safeDisp)
             RenderEffect.createRuntimeShaderEffect(shader, "contents").asComposeRenderEffect()
         }.getOrNull()
     }
@@ -149,12 +153,14 @@ object AgslShaderEngine {
         strength: Float = 0.90f
     ): androidx.compose.ui.graphics.RenderEffect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || shaderObj == null) return null
-        if (widthPx < 4f || heightPx < 4f) return null
+        if (!widthPx.isFinite() || !heightPx.isFinite() || widthPx < 4f || heightPx < 4f) return null
+        val safeTime = if (timeSec.isFinite()) timeSec else 0f
+        val safeStr = if (strength.isFinite()) strength.coerceIn(0f, 1.5f) else 0.75f
         return runCatching {
             val shader = shaderObj as RuntimeShader
             shader.setFloatUniform("resolution", widthPx, heightPx)
-            shader.setFloatUniform("time", timeSec)
-            shader.setFloatUniform("strength", strength)
+            shader.setFloatUniform("time", safeTime)
+            shader.setFloatUniform("strength", safeStr)
             RenderEffect.createRuntimeShaderEffect(shader, "contents").asComposeRenderEffect()
         }.getOrNull()
     }
@@ -165,12 +171,8 @@ object AgslShaderEngine {
     fun lockHighestRefreshRate(activity: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         runCatching {
-            val display: Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                activity.display
-            } else {
-                @Suppress("DEPRECATION")
-                activity.windowManager.defaultDisplay
-            }
+            val dm = activity.getSystemService(DisplayManager::class.java)
+            val display: Display? = dm?.getDisplay(Display.DEFAULT_DISPLAY)
             val modes = display?.supportedModes ?: return
             val current = display.mode
             val best = modes

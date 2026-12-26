@@ -353,6 +353,173 @@ data class PremiumConfig(
     }
 
     val enabledCount: Int get() = PremiumFeatureId.entries.count { it.name in enabledFeatures }
+
+    fun missingRequirementsFor(feature: PremiumFeatureId): List<PremiumFeatureId> =
+        feature.guide().requiresFeatures.filterNot { isEnabled(it) }
+
+    fun activeConflictsFor(feature: PremiumFeatureId): List<PremiumFeatureId> =
+        feature.guide().conflictsWith.filter { isEnabled(it) }
+}
+
+data class PremiumFeatureGuide(
+    val howItWorks: String,
+    val requiresFeatures: List<PremiumFeatureId> = emptyList(),
+    val requiresNote: String? = null,
+    val conflictsWith: List<PremiumFeatureId> = emptyList(),
+    val conflictNote: String? = null
+)
+
+fun PremiumFeatureId.guide(): PremiumFeatureGuide = when (this) {
+    PremiumFeatureId.THEME_LIQUID_GLASS -> PremiumFeatureGuide(
+        howItWorks = "Unlocks the Liquid Glass live theme (#5) in Themes Studio with transparent fluid glass surfaces reacting to touch.",
+        requiresNote = "Tap 'Apply Theme' below or select #5 Liquid Glass in Themes Studio. Disabling switches active theme back to Frosty Freeze."
+    )
+    PremiumFeatureId.THEME_LAVA_HOT -> PremiumFeatureGuide(
+        howItWorks = "Unlocks the Lava Hot live theme (#6) featuring volcanic basalt cracks and molten magma glow.",
+        requiresNote = "Tap 'Apply Theme' below or select #6 Lava Hot in Themes Studio. Disabling switches active theme back to Frosty Freeze."
+    )
+    PremiumFeatureId.THEME_ANIMATED_UI -> PremiumFeatureGuide(
+        howItWorks = "Unlocks the Fully Animated live theme (#4) with living aurora ribbons and kinetic card borders.",
+        requiresNote = "Tap 'Apply Theme' below or select #4 Fully Animated in Themes Studio."
+    )
+    PremiumFeatureId.THEME_THUNDERSTORM -> PremiumFeatureGuide(
+        howItWorks = "Unlocks Thunderstorm UI (#11) with storm clouds, slanted raindrops, and periodic lightning flashes.",
+        requiresNote = "Tap 'Apply Theme' below or select it in Themes Studio."
+    )
+    PremiumFeatureId.THEME_FERROFLUID -> PremiumFeatureGuide(
+        howItWorks = "Unlocks Magnetic Ferrofluid (#12) with obsidian liquid-chrome spikes that react to sound pulses.",
+        requiresNote = "Optional: Enable Ambient Beat Sync in Settings (microphone permission) for live music spike pulsing."
+    )
+    PremiumFeatureId.THEME_MERCURY_METAL -> PremiumFeatureGuide(
+        howItWorks = "Unlocks Mercury Liquid Metal (#13) with T-1000 silver puddles and morphing metallic sheen.",
+        requiresNote = "Tap 'Apply Theme' below or select it in Themes Studio."
+    )
+    PremiumFeatureId.THEME_PHOENIX_EMBER -> PremiumFeatureGuide(
+        howItWorks = "Unlocks Phoenix Ember Ash (#14) with charred basalt cracks, rising golden embers, and ash drift.",
+        requiresNote = "Tap 'Apply Theme' below or select it in Themes Studio."
+    )
+    PremiumFeatureId.THEME_LIVING_MOSS -> PremiumFeatureGuide(
+        howItWorks = "Unlocks Living Moss Raindrop (#15) with emerald botanical glass and sliding water droplets.",
+        requiresNote = "Tap 'Apply Theme' below or select it in Themes Studio."
+    )
+    PremiumFeatureId.GYRO_PARALLAX -> PremiumFeatureGuide(
+        howItWorks = "Uses your phone's real gravity/accelerometer sensor to shift and tilt Library/Settings cards in subtle 3D depth. Adjust intensity right below.",
+        requiresNote = "Device must have a hardware gravity or accelerometer sensor. Runs in GPU layer phase with zero jank."
+    )
+    PremiumFeatureId.GRAVITY_FOLDER_PILE -> PremiumFeatureGuide(
+        howItWorks = "Opens an interactive physics sandbox where your media folders tumble, collide, and bounce with phone tilt.",
+        requiresNote = "Launch via Quick Launch 'Gravity' button above or the Library '+' / FAB menu."
+    )
+    PremiumFeatureId.XRAY_HOVER_PREVIEW -> PremiumFeatureGuide(
+        howItWorks = "Previews a folder's media filmstrip without opening the folder. Launch from the Library '+' menu or U11 FAB Fan.",
+        requiresNote = "Requires at least one media folder scanned in your Library."
+    )
+    PremiumFeatureId.COLOR_BLEED_EDGE -> PremiumFeatureGuide(
+        howItWorks = "Draws a breathing HDR halo along screen borders matching your active theme colors and live music energy. Adjust intensity below.",
+        requiresNote = "Shown on Library, Themes & Settings screens (hidden inside full-screen video player for clean cinema viewing)."
+    )
+    PremiumFeatureId.ELASTIC_SCROLL_SQUISH -> PremiumFeatureGuide(
+        howItWorks = "Applies a springy jelly scale bounce to Library lists while scrolling.",
+        requiresNote = "Scroll Folders, Videos, Music, or Streams to feel the elastic bounce."
+    )
+    PremiumFeatureId.PINCH_TO_MORPH -> PremiumFeatureGuide(
+        howItWorks = "Two-finger pinch outward/inward on the Library smoothly switches List ↔ 2-Grid ↔ 3-Grid.",
+        requiresNote = "Works on Folders, Videos & Music tabs with two-finger pinch gesture."
+    )
+    PremiumFeatureId.BOOST_CLARITY_HDR -> PremiumFeatureGuide(
+        howItWorks = "Adds a 'Clarity HDR' toggle inside the Player 3-dot (⋮) menu for instant vibrancy and edge contrast sheen.",
+        requiresNote = "Open any video and tap the top-right 3-dot menu (⋮) → Clarity HDR."
+    )
+    PremiumFeatureId.VOLUME_OVERLOAD_300 -> PremiumFeatureGuide(
+        howItWorks = "Adds 'Vol+ Overload (0–300%)' inside the Player 3-dot (⋮) menu using Android's real LoudnessEnhancer. Set max ceiling slider below.",
+        requiresNote = "Depends on device audiofx HAL support. Audio above 200% may distort small phone speakers."
+    )
+    PremiumFeatureId.BIOMETRIC_STEALTH_VAULT -> PremiumFeatureGuide(
+        howItWorks = "Protects locked folders behind Fingerprint + Primary PIN. Entering the Decoy PIN opens an empty safe vault.",
+        requiresNote = "Tap 'Change Vault / Decoy PINs' below to customize. Enrolled fingerprint is required for biometric unlock."
+    )
+    PremiumFeatureId.GESTURE_MACRO_STUDIO -> PremiumFeatureGuide(
+        howItWorks = "Lets you remap Double-Tap Left, Double-Tap Right, and Long-Press actions in the Player. Launch via Quick Launch 'Macros'.",
+        conflictsWith = listOf(PremiumFeatureId.HOLD_2X_TURBO_SPEED),
+        conflictNote = "If F13 (Hold 2.0x Turbo) is ON, long-pressing the right 35% of the video triggers 2.0x speed instead of your Long-Press macro. Left/center still run your macro."
+    )
+    PremiumFeatureId.TIMELINE_CALENDAR_WALL -> PremiumFeatureGuide(
+        howItWorks = "Groups all your videos and music chronologically by Year & Month for visual browsing.",
+        requiresNote = "Launch via Quick Launch 'Calendar' button above or the Library '+' / FAB menu."
+    )
+    PremiumFeatureId.AGSL_LIQUID_REFRACTION -> PremiumFeatureGuide(
+        howItWorks = "Runs a real GPU AGSL Signed-Distance-Field rounded-lens refraction shader across Liquid Glass backgrounds.",
+        requiresFeatures = listOf(PremiumFeatureId.THEME_LIQUID_GLASS),
+        requiresNote = "Requires Android 13+ (API 33+) AND active theme set to #5 Liquid Glass. Safely skipped on older Android versions."
+    )
+    PremiumFeatureId.CHROMATIC_DISPERSION -> PremiumFeatureGuide(
+        howItWorks = "Splits Red/Green/Blue wavelengths along Liquid Glass lens rims for physical prism edge fringing.",
+        requiresFeatures = listOf(PremiumFeatureId.THEME_LIQUID_GLASS),
+        requiresNote = "Requires Android 13+ (API 33+) AND active theme set to #5 Liquid Glass. Safely skipped on older Android versions."
+    )
+    PremiumFeatureId.PIPELINE_144FPS_LAYERS -> PremiumFeatureGuide(
+        howItWorks = "Enables typed LazyColumn contentType view recycling across Library tabs so scrolling stays silky-smooth at high refresh rates.",
+        requiresNote = "Zero visual downside — safe to keep ON with all themes and features."
+    )
+    PremiumFeatureId.NATIVE_REFRESH_RATE_LOCK -> PremiumFeatureGuide(
+        howItWorks = "Requests the highest native refresh rate (90Hz / 120Hz / 144Hz) supported by your phone's display via DisplayManager.",
+        requiresNote = "Works only on displays supporting >60Hz modes. May slightly increase battery usage."
+    )
+    PremiumFeatureId.LAVA_HEAT_DISTORTION -> PremiumFeatureGuide(
+        howItWorks = "Runs a per-pixel AGSL rising thermal heat-wave shader across Lava Hot basalt backgrounds.",
+        requiresFeatures = listOf(PremiumFeatureId.THEME_LAVA_HOT),
+        requiresNote = "Requires Android 13+ (API 33+) AND active theme set to #6 Lava Hot. Safely skipped on older Android versions."
+    )
+    PremiumFeatureId.ANIMATED_ICON_MORPHING -> PremiumFeatureGuide(
+        howItWorks = "Adds spring rotation/scale morph transitions to Play/Pause, Lock, FAB, Radial menu & Expandable Drawer icons.",
+        requiresNote = "Applies automatically across supported animated icons — works with every theme."
+    )
+    PremiumFeatureId.SEEKBAR_FRAME_PREVIEW -> PremiumFeatureGuide(
+        howItWorks = "Shows a floating LRU-cached thumbnail frame right above the player seekbar whenever you scrub local videos.",
+        requiresNote = "Works independently even if text Seek Watermark is OFF. Local videos only (remote HTTP streams do not expose offline frames)."
+    )
+    PremiumFeatureId.SMART_RESUME_PROGRESS -> PremiumFeatureGuide(
+        howItWorks = "Saves playback position every ~5 seconds while playing and draws a subtle Resume progress bar on media cards.",
+        requiresNote = "Keep 'Resume Playback' ON in Settings so videos automatically continue where you stopped."
+    )
+    PremiumFeatureId.HOLD_2X_TURBO_SPEED -> PremiumFeatureGuide(
+        howItWorks = "Press and hold the right 35% of the video screen for instant 2.0x turbo speed; release to snap back to normal speed.",
+        conflictsWith = listOf(PremiumFeatureId.GESTURE_MACRO_STUDIO),
+        conflictNote = "Overrides Gesture Macro Studio (#59) Long-Press on the right 35% of the screen. Left/center areas still trigger your macro."
+    )
+    PremiumFeatureId.UNIFIED_SEARCH_HISTORY -> PremiumFeatureGuide(
+        howItWorks = "Upgrades the Library search box into a floating unified card with persistent clearable Recent Search History chips.",
+        requiresNote = "Tap the Search icon in Library header to see and manage recent searches."
+    )
+    PremiumFeatureId.MORPHING_LIQUID_PILL_MENU -> PremiumFeatureGuide(
+        howItWorks = "Styles the Expanding FAB actions as morphing liquid glass pills.",
+        requiresFeatures = listOf(PremiumFeatureId.EXPANDING_FAB_FAN),
+        requiresNote = "REQUIRED: U11 (Expanding Floating Action Fan) must be ON, otherwise this pill menu will never be shown."
+    )
+    PremiumFeatureId.RADIAL_THUMB_ARC_MENU -> PremiumFeatureGuide(
+        howItWorks = "Shows a curved one-handed fan button at bottom-right of the Player overlay for quick Speed, Rotate, HDR, Tracks & Lock access.",
+        requiresNote = "Works alongside the clean 3-dot (⋮) player menu. Hidden automatically in PiP or locked mode."
+    )
+    PremiumFeatureId.SLIDING_GLASS_TABS -> PremiumFeatureGuide(
+        howItWorks = "Replaces Library FilterChips with a spring-gliding liquid pill tab bar across Folders, Videos, Music & Streams.",
+        requiresNote = "Visible on the main Library home screen (hidden while inside an opened folder)."
+    )
+    PremiumFeatureId.EXPANDING_FAB_FAN -> PremiumFeatureGuide(
+        howItWorks = "Shows a bottom-right floating '+' fan menu on Library for Add Folder, Pick File, Stream URL, Vault, Calendar, Gravity & X-Ray Peek.",
+        requiresNote = "Automatically lifts above the active MiniPlayer when playing, and hides during multi-select mode."
+    )
+    PremiumFeatureId.HOLD_TO_DELETE_BUTTON -> PremiumFeatureGuide(
+        howItWorks = "Replaces the Delete confirmation button with a 1-second circular hold-ring button to prevent accidental deletions.",
+        requiresNote = "Long-hold any file/folder (or tap Checklist icon) → select items → tap Delete to see it."
+    )
+    PremiumFeatureId.THEME_TACTILE_CHIPS -> PremiumFeatureGuide(
+        howItWorks = "Upgrades Settings option chips into theme-shaped lava rock, crystal glass, or neon plasma tactile chips.",
+        requiresNote = "Visible inside Settings (Double-Tap Seek, EQ Presets, etc.). Looks most dramatic on Lava Hot, Liquid Glass & Neon Glow."
+    )
+    PremiumFeatureId.INLINE_EXPANDABLE_DRAWERS -> PremiumFeatureGuide(
+        howItWorks = "Organizes Player Settings into clean collapsible spring-animated drawers to reduce scrolling clutter.",
+        requiresNote = "Open the Settings tab to expand/collapse each category drawer."
+    )
 }
 
 /**

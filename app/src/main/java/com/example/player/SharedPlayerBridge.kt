@@ -221,10 +221,15 @@ object SharedPlayerBridge {
             inferExplicitMimeType(item)?.let { builder.setMimeType(it) }
             builder.build()
         }
-        player.setMediaItems(mediaItems, startIndex, startPosMs.coerceAtLeast(0L))
-        player.setPlaybackSpeed(settings.defaultSpeed)
-        player.prepare()
-        player.play()
+        runCatching {
+            player.setMediaItems(mediaItems, startIndex, startPosMs.coerceAtLeast(0L))
+            player.setPlaybackSpeed(settings.defaultSpeed.coerceIn(0.25f, 4.0f))
+            player.prepare()
+            player.play()
+        }.onFailure { err ->
+            _state.update { it.copy(isPlaying = false, isBuffering = false, errorMessage = err.localizedMessage ?: "Playback failed") }
+            return
+        }
         audioFx.attachSession(
             context = appContext,
             sessionId = player.audioSessionId,
@@ -306,7 +311,7 @@ object SharedPlayerBridge {
         val target = if (dur > 0L) posMs.coerceIn(0L, dur) else posMs.coerceAtLeast(0L)
         pendingSeekTargetMs = target
         pendingSeekUntilMs = android.os.SystemClock.elapsedRealtime() + 1_600L
-        player.seekTo(target)
+        runCatching { player.seekTo(target) }
         _state.update { it.copy(positionMs = target) }
     }
 
@@ -317,16 +322,16 @@ object SharedPlayerBridge {
     }
 
     fun skipNext() {
-        _playerFlow.value?.seekToNextMediaItem()
+        runCatching { _playerFlow.value?.seekToNextMediaItem() }
     }
 
     fun skipPrevious() {
-        _playerFlow.value?.seekToPreviousMediaItem()
+        runCatching { _playerFlow.value?.seekToPreviousMediaItem() }
     }
 
     fun setSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.25f, 4.0f)
-        _playerFlow.value?.setPlaybackSpeed(clamped)
+        val clamped = if (speed.isFinite()) speed.coerceIn(0.25f, 4.0f) else 1.0f
+        runCatching { _playerFlow.value?.setPlaybackSpeed(clamped) }
         _state.update { it.copy(playbackSpeed = clamped) }
     }
 
