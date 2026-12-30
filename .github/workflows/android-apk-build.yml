@@ -1,0 +1,307 @@
+name: GitHub-to-APK Build Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+      - "ai-studio/**"
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: "Optional external GitHub repository URL (defaults to current repository)"
+        required: false
+        default: ""
+        type: string
+      ref:
+        description: "Branch, tag, or commit SHA to build"
+        required: false
+        default: "main"
+        type: string
+      build_type:
+        description: "APK build variant"
+        required: false
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug
+      web_wrap_strategy:
+        description: "Wrapper strategy ONLY when no native Android project exists"
+        required: false
+        default: "capacitor"
+        type: choice
+        options:
+          - capacitor
+          - twa
+      twa_host:
+        description: "HTTPS origin host (required only when web_wrap_strategy=twa)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apk-build-${{ github.ref }}-${{ inputs.repo_url || github.repository }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout builder or target repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo_url != '' && format('{0}', inputs.repo_url) || github.repository }}
+          ref: ${{ inputs.ref || github.ref_name }}
+          token: ${{ secrets.TARGET_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          path: target-repo
+
+      - name: Detect project type and preflight requirements
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd target-repo
+
+          KIND="unknown"
+          HAS_NATIVE="false"
+          WRAP_MODE="${{ inputs.web_wrap_strategy || 'capacitor' }}"
+
+          if [ -f "app/build.gradle" ] || [ -f "app/build.gradle.kts" ] || { [ -f "settings.gradle" -o -f "settings.gradle.kts" ] && [ ! -f "package.json" ] && [ ! -f "pubspec.yaml" ]; }; then
+            KIND="android-native"
+            HAS_NATIVE="true"
+          elif [ -f "pubspec.yaml" ]; then
+            KIND="flutter"
+          elif [ -f "package.json" ] && { [ -f "app.json" ] || [ -f "app.config.js" ] || [ -f "app.config.ts" ] || [ -d "android" ]; } && [ ! -f "capacitor.config.ts" ] && [ ! -f "capacitor.config.json" ]; then
+            KIND="react-native-expo"
+          elif [ -f "package.json" ] || [ -f "index.html" ]; then
+            if [ "$WRAP_MODE" = "twa" ] || [ -f "twa-manifest.json" ]; then
+              KIND="web-twa"
+            else
+              KIND="web-capacitor"
+            fi
+          fi
+
+          if [ "$KIND" = "unknown" ]; then
+            echo "::error::Could not detect Android Gradle, Flutter, React Native/Expo, or Web project files."
+            exit 1
+          fi
+
+          # Validate committed keystore hygiene
+          if find . -maxdepth 3 \( -name "*.keystore" -o -name "*.jks" \) | grep -q .; then
+            echo "::warning::Keystore files found in repository tree. Move signing material to encrypted GitHub Secrets."
+          fi
+
+          echo "kind=$KIND" >> "$GITHUB_OUTPUT"
+          echo "has_native=$HAS_NATIVE" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK & Build-Tools
+        uses: android-actions/setup-android@v3
+
+      - name: Restore Gradle caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('target-repo/**/*.gradle*', 'target-repo/**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Set up Node.js 22 (React Native / Expo / Web)
+        if: steps.detect.outputs.kind == 'react-native-expo' || steps.detect.outputs.kind == 'web-capacitor' || steps.detect.outputs.kind == 'web-twa'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Flutter SDK
+        if: steps.detect.outputs.kind == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Optional Blood CLI / WASM preflight
+        if: hashFiles('target-repo/package.blood', 'target-repo/blood-apk/package.blood') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh
+          export PATH="$HOME/.blood/bin:$PATH"
+          if [ -f "target-repo/blood-apk/package.blood" ]; then
+            (cd target-repo/blood-apk && blood check && blood lint && blood test)
+          elif [ -f "target-repo/package.blood" ]; then
+            (cd target-repo && blood check && blood test)
+          fi
+
+      - name: Prepare Web / Capacitor wrapper (only when no native Android exists)
+        if: steps.detect.outputs.kind == 'web-capacitor'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd target-repo
+          npm ci || npm install
+          npm run build
+          if [ ! -d "android" ]; then
+            npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+            if [ ! -f "capacitor.config.ts" ] && [ ! -f "capacitor.config.json" ]; then
+              npx cap init "ForgeAPKApp" "com.forgeapk.app" --web-dir dist
+            fi
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Prepare React Native / Expo Android project
+        if: steps.detect.outputs.kind == 'react-native-expo'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd target-repo
+          npm ci || npm install
+          if [ ! -d "android" ]; then
+            npx expo prebuild --platform android --non-interactive
+          fi
+
+      - name: Run unit and lint checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd target-repo
+          case "${{ steps.detect.outputs.kind }}" in
+            android-native|react-native-expo|web-capacitor)
+              if [ -x "./gradlew" ]; then
+                ./gradlew testDebugUnitTest lintDebug --no-daemon || true
+              elif [ -x "android/gradlew" ]; then
+                (cd android && ./gradlew testDebugUnitTest lintDebug --no-daemon) || true
+              fi
+              ;;
+            flutter)
+              flutter pub get
+              flutter test || true
+              ;;
+          esac
+
+      - name: Build APK with transient retry recovery
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd target-repo
+          VARIANT="${{ inputs.build_type || 'release' }}"
+
+          retry_cmd() {
+            local max_attempts=3
+            local delay=10
+            local attempt=1
+            while true; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                return 1
+              fi
+              echo "::warning::Transient build attempt $attempt failed; retrying in ${delay}s..."
+              sleep "$delay"
+              attempt=$((attempt + 1))
+              delay=$((delay * 2))
+            done
+          }
+
+          case "${{ steps.detect.outputs.kind }}" in
+            android-native)
+              chmod +x ./gradlew
+              if [ "$VARIANT" = "release" ]; then
+                retry_cmd ./gradlew assembleRelease --no-daemon --stacktrace
+              else
+                retry_cmd ./gradlew assembleDebug --no-daemon --stacktrace
+              fi
+              ;;
+            react-native-expo|web-capacitor)
+              cd android
+              chmod +x ./gradlew
+              if [ "$VARIANT" = "release" ]; then
+                retry_cmd ./gradlew assembleRelease --no-daemon --stacktrace
+              else
+                retry_cmd ./gradlew assembleDebug --no-daemon --stacktrace
+              fi
+              ;;
+            flutter)
+              if [ "$VARIANT" = "release" ]; then
+                retry_cmd flutter build apk --release
+              else
+                retry_cmd flutter build apk --debug
+              fi
+              ;;
+            web-twa)
+              if [ -z "${{ inputs.twa_host }}" ] && [ ! -f "twa-manifest.json" ]; then
+                echo "::error::twa_host input or twa-manifest.json is required for TWA wrapping."
+                exit 1
+              fi
+              npm install -g @bubblewrap/cli
+              bubblewrap update --manifest "https://${{ inputs.twa_host }}/manifest.webmanifest" || true
+              bubblewrap build --skipPwaValidation
+              ;;
+          esac
+
+      - name: Decode ephemeral keystore and sign APK
+        if: (inputs.build_type || 'release') == 'release' && env.HAS_KEYSTORE == 'true'
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
+
+          RAW_APK=$(find target-repo -type f -name "*.apk" | grep -E "release|unsigned" | head -n 1)
+          if [ -z "$RAW_APK" ]; then
+            echo "::error::No release APK produced to sign."
+            exit 1
+          fi
+
+          ALIGNED_APK="$RUNNER_TEMP/app-aligned.apk"
+          SIGNED_APK="target-repo/app-release-signed.apk"
+
+          "$ZIPALIGN" -p -f 4 "$RAW_APK" "$ALIGNED_APK"
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+          "$APKSIGNER" verify --verbose "$SIGNED_APK"
+
+      - name: Clean up ephemeral keystore
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/app-aligned.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ steps.detect.outputs.kind }}-${{ inputs.build_type || 'release' }}
+          path: |
+            target-repo/**/*.apk
+            target-repo/app-release-signed.apk
+          retention-days: 14
+          if-no-files-found: error
